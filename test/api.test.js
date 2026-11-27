@@ -120,6 +120,15 @@ test('이번 달 결제 금액 = 6개월 전 월말 잔고 − 이후 결제액 
   assert.equal(find(due).paid, 7000000);
   assert.equal(find(due).due, 3000000);
   assert.equal(find(due).balance, 6000000);   // 입고 1,300만 − 결제 700만
+  assert.equal(find(due).paidMonth, 0);       // 이번 달 결제 없음 → 결제완료 표시 없음
+
+  // 이번 달(10월)에 결제를 기록하면 결제완료로 표시할 금액(paidMonth)이 잡힌다
+  const octPay = (await add('payment', '2026-10-05', 2900000, '결제')).id;
+  due = await ok('GET', '/api/due?month=2026-10');
+  assert.equal(find(due).paidMonth, 2900000);
+  due = await ok('GET', '/api/due?month=2026-09');
+  assert.equal(find(due).paidMonth, 0);
+  await ok('DELETE', `/api/entries/${octPay}`);   // 아래 계산 검증을 위해 되돌린다
 
   // 반품: 처리 완료를 체크하기 전에는 계산에 들어가지 않는다
   const ret = (await ok('POST', `/api/vendors/${v}/returns`, { date: '26.07.10', item: '콜로덤에스', qty: 3, amount: 500000 }, 201)).id;

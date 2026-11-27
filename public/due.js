@@ -79,9 +79,11 @@ export function dueView() {
       onclick: () => { if (open.has(r.id)) open.delete(r.id); else open.add(r.id); load(); },
     },
     h('span', { class: 'dname' }, r.name,
+      r.paidMonth > 0 && badge('결제완료', 'done'),
       r.pendingReturns > 0 && badge(`반품 처리 중 ${r.pendingReturns}건`, 'warn'),
       r.openLoans > 0 && badge(`차용 미반환 ${r.openLoans}건`, 'info')),
-    h('b', { class: `duecol ${r.due ? '' : 'muted'}` }, r.due ? `${won(r.due)}원` : '결제 없음'),
+    h('b', { class: `duecol ${r.due || r.paidMonth ? '' : 'muted'}` },
+      r.due ? `${won(r.due)}원` : r.paidMonth > 0 ? `${won(r.paidMonth)}원 결제` : '결제 없음'),
     h('span', { class: `balcol ${r.balance < 0 ? 'neg' : ''}` }, `${won(r.balance)}원`));
     if (!isOpen) return h('div', { class: 'duerow' }, head);
 
@@ -100,7 +102,7 @@ export function dueView() {
             onchange: guard(err, async (e) => { await api('PATCH', `/api/vendors/${r.id}`, { rotation_months: e.target.value }); toast('회전 개월 수를 바꿨어요'); await load(); }) })),
         h('form', { class: 'row', onsubmit: submit(err, async (fd) => {
           await created('vendor_entries', `${r.name} 결제`, api('POST', `/api/vendors/${r.id}/entries`, { kind: 'payment', date: fd.get('date'), amount: fd.get('amount'), description: '결제' }));
-          toast('결제를 기록했어요');
+          toast('결제완료로 기록했어요');
           await load();
         }) },
         dateField('결제 날짜'),

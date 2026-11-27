@@ -104,6 +104,8 @@ tr.overdue-row td { background: var(--danger-bg); }
 .badge.warn::before { background: var(--yellow); }
 .badge.info::before { background: var(--blue); }
 .badge.danger::before { background: var(--red); }
+.badge.done { color: var(--green); font-weight: 600; }
+.badge.done::before { background: var(--green); }
 .badge.quiet { color: var(--muted); }
 .badge.quiet::before { background: var(--green); }
 

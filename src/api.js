@@ -138,12 +138,13 @@ export function buildRoutes(db, ctx = {}) {
         COALESCE(SUM(CASE WHEN e.date <= :cutoff THEN ${VENDOR_DELTA} END), 0) AS pool,
         COALESCE(SUM(CASE WHEN e.date > :cutoff AND e.date <= :end AND e.kind = 'payment' THEN e.amount END), 0) AS paid,
         COALESCE(SUM(CASE WHEN e.date > :cutoff AND e.date <= :end AND e.kind = 'return' THEN e.amount END), 0) AS returned,
+        COALESCE(SUM(CASE WHEN e.date >= :start AND e.date <= :end AND e.kind = 'payment' THEN e.amount END), 0) AS paidMonth,
         COALESCE(SUM(${VENDOR_DELTA}), 0) AS balance
       FROM vendor_entries e WHERE e.vendor_id = :vid AND e.deleted_at IS NULL`);
     const counts = pendingCounts();
     const out = q('SELECT id, name, rotation_months FROM vendors WHERE active = 1 ORDER BY name').all().map((v) => {
       const cutoff = endOfMonth(addMonths(monthStart, -v.rotation_months));
-      const r = agg.get({ vid: v.id, cutoff, end: monthEnd });
+      const r = agg.get({ vid: v.id, cutoff, start: monthStart, end: monthEnd });
       const dueExact = Math.max(0, r.pool - r.paid - r.returned);
       return {
         id: v.id, name: v.name, rotation_months: v.rotation_months, cutoff, ...r,
