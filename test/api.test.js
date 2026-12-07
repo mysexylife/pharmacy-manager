@@ -576,6 +576,14 @@ test('고객 응대: 부작용·환불 기록과 매년 반복 예약(완료하�
   assert.equal((await ok('GET', '/api/cs')).items.length, 1);
   assert.notEqual((await ok('GET', '/api/cs')).items[0].id, next);
 
+  // 제품 주문 부탁도 같은 방식으로 기록한다
+  const ord = (await ok('POST', '/api/cs', { date: today, category: 'order', name: '박주문', content: '○○연고 2개', due_date: addDays(today, 3) }, 201)).id;
+  d = await ok('GET', '/api/cs?category=order');
+  assert.deepEqual(d.items.map((i) => i.id), [ord]);
+  assert.equal(d.counts.order, 1);
+  await ok('PATCH', `/api/cs/${ord}`, { done: true });
+  assert.equal((await ok('GET', '/api/cs')).counts.order, 0);
+
   // 삭제하면 휴지통에서 되살릴 수 있다
   await ok('DELETE', `/api/cs/${se}`);
   assert.equal((await ok('GET', '/api/trash')).some((t) => t.table === 'cs_cases' && t.id === se), true);

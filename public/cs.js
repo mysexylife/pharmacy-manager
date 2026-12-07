@@ -8,12 +8,13 @@ export const CS_CATEGORIES = [
   ['side_effect', '부작용', 'danger'],
   ['refund', '환불', 'warn'],
   ['reservation', '예약', 'info'],
+  ['order', '제품 주문', 'info'],
   ['other', '기타', ''],
 ];
 const catName = (c) => CS_CATEGORIES.find(([v]) => v === c)?.[1] ?? c;
 const catKind = (c) => CS_CATEGORIES.find(([v]) => v === c)?.[2] ?? '';
 
-// 고객 응대(CS) 현황: 부작용·환불 호소, 해마다 반복되는 예약(달력 등)을 한 줄에 한 건씩 관리한다.
+// 고객 응대(CS) 현황: 부작용·환불 호소, 제품 주문 부탁, 해마다 반복되는 예약(달력 등)을 한 줄에 한 건씩 관리한다.
 // 처리 중인 건은 약속 날짜가 빠른 순서로 보이고, 완료하면 "완료 내역"으로 간다.
 // "매년 반복"을 켜 두고 완료하면 다음 해 같은 건이 자동으로 새로 생긴다.
 export function csView() {
@@ -34,7 +35,7 @@ export function csView() {
     stats.replaceChildren(
       h('div', { class: 'stat' }, h('span', {}, '처리 중'), h('b', {}, `${counts.open}건`)),
       h('div', { class: 'stat' }, h('span', {}, '부작용·환불 처리 중'), h('b', { class: counts.side_effect + counts.refund ? 'neg' : '' }, `${counts.side_effect + counts.refund}건`)),
-      h('div', { class: 'stat' }, h('span', {}, '예약 대기'), h('b', {}, `${counts.reservation}건`)),
+      h('div', { class: 'stat' }, h('span', {}, '예약·주문 대기'), h('b', {}, `${counts.reservation + counts.order}건`)),
       h('div', { class: 'stat' }, h('span', {}, '약속 날짜 지남'), h('b', { class: counts.late ? 'neg' : '' }, `${counts.late}건`)));
     tabBox.replaceChildren(h('div', { class: 'row between csbar' },
       tabs('보기', [['open', '처리 중', counts.open], ['done', '완료 내역', counts.done]], status, (v) => { status = v; load(); }),
@@ -119,7 +120,7 @@ export function csView() {
     dateField('접수일'),
     field('고객 이름', 'name', { required: true, cls: 'narrow' }),
     field('연락처', 'phone', { inputmode: 'tel', cls: 'narrow' }),
-    field('내용', 'content', { cls: 'wide', placeholder: '예: 두통약 복용 후 두드러기 호소 / 2027년 달력 1부 예약' }),
+    field('내용', 'content', { cls: 'wide', placeholder: '예: 두통약 복용 후 두드러기 호소 / 2027년 달력 1부 예약 / ○○연고 2개 주문' }),
     h('label', { class: 'f narrow' }, '약속 날짜 (선택)',
       h('input', { name: 'due_date', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '예: 27.01.05' })),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat_yearly' }), '매년 반복 (완료하면 다음 해 건이 자동으로 생김)'),

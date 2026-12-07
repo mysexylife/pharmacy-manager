@@ -165,7 +165,7 @@ export function buildRoutes(db, ctx = {}) {
   }
 
   // ---- 고객 응대(CS) -----------------------------------------------------
-  const CS_CATEGORIES = ['side_effect', 'refund', 'reservation', 'other'];
+  const CS_CATEGORIES = ['side_effect', 'refund', 'reservation', 'order', 'other'];
   function csCategory(v) {
     if (!CS_CATEGORIES.includes(v)) throw new HttpError(400, '종류가 올바르지 않습니다');
     return v;
@@ -929,7 +929,7 @@ export function buildRoutes(db, ctx = {}) {
             items: rows.map((r) => ({ ...r, late: !r.done && !!r.due_date && r.due_date < today })),
             counts: {
               open: open.length, done: q('SELECT COUNT(*) AS n FROM cs_cases WHERE deleted_at IS NULL AND done = 1').get().n,
-              side_effect: count('side_effect'), refund: count('refund'), reservation: count('reservation'), other: count('other'),
+              side_effect: count('side_effect'), refund: count('refund'), reservation: count('reservation'), order: count('order'), other: count('other'),
               late: open.filter((r) => r.due_date && r.due_date < today).length,
             },
           },
