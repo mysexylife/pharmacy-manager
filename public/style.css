@@ -631,7 +631,19 @@ tr[hidden] { display: none !important; }
 /* 고객 응대 현황 */
 .csbar { padding: 0 20px; gap: 12px; flex-wrap: wrap; }
 .csbar .tabstrip { border-bottom: 0; }
-.cstable td.cscontent { max-width: 320px; white-space: normal; }
+.cstable td.cscontent { white-space: normal; overflow-wrap: anywhere; }
+.cstable input.note { width: 100%; min-width: 0; }
+/* 넓은 화면: 내용 칸과 처리 결과 칸이 남는 폭을 똑같이 나눠 가진다 */
+@media (min-width: 901px) {
+  .cstable { table-layout: fixed; width: 100%; }
+  .cstable th:nth-child(1) { width: 84px; }
+  .cstable th:nth-child(2) { width: 96px; }
+  .cstable th:nth-child(3) { width: 84px; }
+  .cstable th:nth-child(4) { width: 132px; }
+  .cstable th:nth-child(6) { width: 150px; }
+  .cstable th:nth-child(8) { width: 84px; }
+  .cstable th:nth-child(9) { width: 44px; }
+}
 .cstable td .badge { margin-left: 6px; }
 .cstable td:first-child + td .badge { margin-left: 0; }
 .cstable tr.justadded td { animation: justadded 2.2s ease-out; }
