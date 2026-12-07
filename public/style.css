@@ -628,27 +628,8 @@ tr[hidden] { display: none !important; }
 .ed:hover { border-bottom-color: var(--muted); }
 .plist input.cellinput { width: 150px; min-height: 28px; padding: 1px 6px; font-size: 14px; border: 1.5px solid var(--brand); border-radius: 6px; }
 
-/* 고객 응대 현황 */
-.csbar { padding: 0 20px; gap: 12px; flex-wrap: wrap; }
-.csbar .tabstrip { border-bottom: 0; }
-.cstable td.cscontent { white-space: normal; overflow-wrap: anywhere; }
-.cstable input.note { width: 100%; min-width: 0; }
-/* 넓은 화면: 내용 칸과 처리 결과 칸이 남는 폭을 똑같이 나눠 가진다 */
-@media (min-width: 901px) {
-  .cstable { table-layout: fixed; width: 100%; }
-  .cstable th:nth-child(1) { width: 84px; }
-  .cstable th:nth-child(2) { width: 96px; }
-  .cstable th:nth-child(3) { width: 84px; }
-  .cstable th:nth-child(4) { width: 132px; }
-  .cstable th:nth-child(6) { width: 150px; }
-  .cstable th:nth-child(8) { width: 112px; }
-  .cstable th:nth-child(9) { width: 44px; }
-}
-.cstable td .badge { margin-left: 6px; }
-.cstable td:first-child + td .badge { margin-left: 0; }
-.cstable tr.justadded td { animation: justadded 2.2s ease-out; }
-
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card, #fff); }
-.seg button { border: 0; background: none; padding: 7px 14px; font-size: 14px; color: var(--muted); cursor: pointer; }
-.seg button + button { border-left: 1px solid var(--line); }
-.seg button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+/* 고객 응대 시트: 종류 고르는 칸 */
+.addbar select, .ledger.fixed td select.catsel { width: 100%; min-height: 32px; padding: 2px 4px; font-size: 14px; }
+.ledger.fixed td select.catsel { min-height: 30px; border-color: transparent; background: none; cursor: pointer; }
+.ledger.fixed td select.catsel:hover, .ledger.fixed td select.catsel:focus-visible { border-color: var(--line); background: var(--card, #fff); }
+.ledgercard.stack .addbar select { min-height: 42px; font-size: 16px; }

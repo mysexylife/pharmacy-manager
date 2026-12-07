@@ -939,11 +939,11 @@ export function buildRoutes(db, ctx = {}) {
     {
       method: 'POST', path: '/api/cs', access: 'user',
       handler: ({ body }) => {
-        const r = q(`INSERT INTO cs_cases (date, category, name, phone, content, due_date)
-          VALUES (?, ?, ?, ?, ?, ?)`).run(
+        const r = q(`INSERT INTO cs_cases (date, category, name, phone, content, due_date, result)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
           date(body.date), csCategory(body.category), str(body.name, '고객 이름', { required: true, max: 60 }),
           csPhone(body.phone), str(body.content, '내용', { max: 500 }),
-          body.due_date ? date(body.due_date, '약속 날짜') : null,
+          body.due_date ? date(body.due_date, '약속 날짜') : null, str(body.result, '처리 결과', { max: 500 }),
         );
         audit(db, 'cs.create', `${body.name} ${body.category}`);
         return { status: 201, body: { id: Number(r.lastInsertRowid) } };
