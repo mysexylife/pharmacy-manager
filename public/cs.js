@@ -14,9 +14,8 @@ export const CS_CATEGORIES = [
 const catName = (c) => CS_CATEGORIES.find(([v]) => v === c)?.[1] ?? c;
 const catKind = (c) => CS_CATEGORIES.find(([v]) => v === c)?.[2] ?? '';
 
-// 고객 응대(CS) 현황: 부작용·환불 호소, 제품 주문 부탁, 해마다 반복되는 예약(달력 등)을 한 줄에 한 건씩 관리한다.
+// 고객 응대(CS) 현황: 부작용·환불 호소, 제품 주문 부탁·예약(달력 등)을 한 줄에 한 건씩 관리한다.
 // 처리 중인 건은 약속 날짜가 빠른 순서로 보이고, 완료하면 "완료 내역"으로 간다.
-// "매년 반복"을 켜 두고 완료하면 다음 해 같은 건이 자동으로 새로 생긴다.
 export function csView() {
   const err = errorBox();
   const stats = h('div', { class: 'stats' });
@@ -75,7 +74,7 @@ export function csView() {
       doneTab
         ? h('td', { 'data-label': '완료일' }, c.done_date ? formatDate(c.done_date) : '')
         : editable(h('td', { 'data-label': '약속 날짜' }, c.due_date ? formatDate(c.due_date) : h('span', { class: 'muted' }, '-'),
-          c.late && badge('지남', 'danger'), c.repeat_yearly ? badge('매년', 'quiet') : null),
+          c.late && badge('지남', 'danger')),
         c.due_date ? formatDate(c.due_date) : '', async (v) => {
           await patched(`/api/cs/${c.id}`, { due_date: c.due_date ?? '' }, { due_date: v }, `${c.name} 약속 날짜`);
           toast('고쳤어요');
@@ -86,12 +85,11 @@ export function csView() {
       h('td', { 'data-label': doneTab ? '되돌리기' : '완료' }, h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: !!c.done, 'aria-label': `${c.name} ${doneTab ? '처리 중으로 되돌리기' : '완료'}`,
           onchange: act((e) => patched(`/api/cs/${c.id}`, { done: c.done }, { done: e.target.checked }, `${c.name} ${e.target.checked ? '완료' : '완료 취소'}`),
-            doneTab ? '처리 중으로 되돌렸어요' : c.repeat_yearly ? '완료로 기록했어요 (내년 건이 자동으로 생겼어요)' : '완료로 기록했어요') }),
+            doneTab ? '처리 중으로 되돌렸어요' : '완료로 기록했어요') }),
         doneTab ? '처리 중으로' : '완료')),
       h('td', {}, rowMenu(act(async () => {
         if (confirmDelete(`${c.name} ${catName(c.category)} 건`)) await deleted('cs_cases', c.id, `${c.name} 고객 응대`);
       }), [
-        [c.repeat_yearly ? '매년 반복 끄기' : '매년 반복 켜기', act(() => patched(`/api/cs/${c.id}`, { repeat_yearly: c.repeat_yearly }, { repeat_yearly: !c.repeat_yearly }, `${c.name} 매년 반복`))],
         ...(c.phone ? [['전화 걸기', () => { location.href = `tel:${c.phone.replace(/[^0-9+]/g, '')}`; }]] : []),
       ]))));
     return h('table', { class: 'cstable' },
@@ -105,7 +103,7 @@ export function csView() {
     const form = h('form', { class: 'row', onsubmit: submit(err, async (fd, f) => {
       const made = await created('cs_cases', `${fd.get('name')} 고객 응대`, api('POST', '/api/cs', {
         date: fd.get('date'), category: fd.get('category'), name: fd.get('name'), phone: fd.get('phone'),
-        content: fd.get('content'), due_date: fd.get('due_date'), repeat_yearly: fd.has('repeat_yearly'),
+        content: fd.get('content'), due_date: fd.get('due_date'),
       }));
       justAdded = made.id;
       f.reset();
@@ -123,7 +121,6 @@ export function csView() {
     field('내용', 'content', { cls: 'wide', placeholder: '예: 두통약 복용 후 두드러기 호소 / 2027년 달력 1부 예약 / ○○연고 2개 주문' }),
     h('label', { class: 'f narrow' }, '약속 날짜 (선택)',
       h('input', { name: 'due_date', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '예: 27.01.05' })),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat_yearly' }), '매년 반복 (완료하면 다음 해 건이 자동으로 생김)'),
     h('button', { class: 'btn', type: 'submit' }, '기록 추가'));
     return form;
   });

@@ -641,7 +641,7 @@ tr[hidden] { display: none !important; }
   .cstable th:nth-child(3) { width: 84px; }
   .cstable th:nth-child(4) { width: 132px; }
   .cstable th:nth-child(6) { width: 150px; }
-  .cstable th:nth-child(8) { width: 84px; }
+  .cstable th:nth-child(8) { width: 112px; }
   .cstable th:nth-child(9) { width: 44px; }
 }
 .cstable td .badge { margin-left: 6px; }

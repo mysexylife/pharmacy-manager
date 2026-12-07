@@ -11,11 +11,9 @@ CREATE TABLE ${ifNot}${name} (
   phone TEXT NOT NULL DEFAULT '',
   content TEXT NOT NULL DEFAULT '',
   due_date TEXT,
-  repeat_yearly INTEGER NOT NULL DEFAULT 0,
   done INTEGER NOT NULL DEFAULT 0,
   done_date TEXT,
   result TEXT NOT NULL DEFAULT '',
-  next_id INTEGER,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   deleted_at TEXT
 );
@@ -168,7 +166,6 @@ CREATE TABLE IF NOT EXISTS credits (
 -- 고객 응대(CS): 부작용·환불 호소, 해마다 반복되는 예약(달력 등)을 한 곳에서 관리한다.
 -- category: side_effect(부작용) | refund(환불) | reservation(예약) | order(제품 주문) | other(기타)
 -- due_date: 예약 물건을 전해 줄 날짜나 다시 연락할 날짜 (없을 수 있다)
--- repeat_yearly: 완료하면 다음 해 같은 건이 자동으로 새로 생긴다 (next_id가 그 건)
 ${CS_TABLE('IF NOT EXISTS ')}
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -199,13 +196,17 @@ export function openDb(path) {
     db.exec('ALTER TABLE vendor_returns ADD COLUMN requested_date TEXT');
     db.exec('UPDATE vendor_returns SET requested = 1, requested_date = date WHERE done = 1'); // 이미 처리 완료된 반품은 요청도 확인된 것으로 본다
   }
+  // 없앤 '매년 반복' 기능의 열을 지운다
+  const csCols = db.prepare('PRAGMA table_info(cs_cases)').all().map((c) => c.name);
+  for (const col of ['repeat_yearly', 'next_id']) if (csCols.includes(col)) db.exec(`ALTER TABLE cs_cases DROP COLUMN ${col}`);
   // 고객 응대 종류에 '제품 주문'이 생기기 전에 만든 표는 종류 제한이 달라서, 표를 새로 만들어 내용을 옮긴다
   const csSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cs_cases'").get()?.sql ?? '';
   if (csSql && !csSql.includes("'order'")) {
     db.exec('BEGIN');
     try {
       db.exec(CS_TABLE('', 'cs_cases_new'));
-      db.exec('INSERT INTO cs_cases_new SELECT * FROM cs_cases');
+      db.exec(`INSERT INTO cs_cases_new (id, date, category, name, phone, content, due_date, done, done_date, result, created_at, deleted_at)
+        SELECT id, date, category, name, phone, content, due_date, done, done_date, result, created_at, deleted_at FROM cs_cases`);
       db.exec('DROP TABLE cs_cases');
       db.exec('ALTER TABLE cs_cases_new RENAME TO cs_cases');
       db.exec('COMMIT');

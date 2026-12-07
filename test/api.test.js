@@ -538,10 +538,10 @@ test('글꼴과 아이콘 파일은 로그인 없이 받을 수 있고, 형식�
   await ok('POST', '/api/login', { username: 'boss', password: 'long-enough-pass', remember: true });
 });
 
-test('고객 응대: 부작용·환불 기록과 매년 반복 예약(완료하면 다음 해 건이 생긴다)', async () => {
+test('고객 응대: 부작용·환불·예약·제품 주문 기록, 완료와 되돌리기', async () => {
   const today = todayKST();
   const se = (await ok('POST', '/api/cs', { date: today, category: 'side_effect', name: '김부작', phone: '010-1111-2222', content: '두통약 복용 후 두드러기' }, 201)).id;
-  const cal = (await ok('POST', '/api/cs', { date: '26.11.01', category: 'reservation', name: '이달력', content: '2027 달력 1부', due_date: '26.12.20', repeat_yearly: true }, 201)).id;
+  const cal = (await ok('POST', '/api/cs', { date: '26.11.01', category: 'reservation', name: '이달력', content: '2027 달력 1부', due_date: '26.12.20' }, 201)).id;
   await call('POST', '/api/cs', { date: today, category: 'nope', name: 'x' }).then((r) => assert.equal(r.status, 400)); // 없는 종류
   await call('POST', '/api/cs', { date: today, category: 'refund', name: '' }).then((r) => assert.equal(r.status, 400)); // 이름 필수
 
@@ -553,28 +553,13 @@ test('고객 응대: 부작용·환불 기록과 매년 반복 예약(완료하�
   assert.equal((await ok('GET', '/api/cs?category=refund')).items.length, 0);
   assert.equal((await ok('GET', '/api/cs?q=달력')).items.length, 1);
 
-  // 반복하지 않는 건을 완료하면 완료 내역으로만 간다
+  // 완료하면 완료 내역으로 가고, 되돌리면 다시 처리 중이 된다
   await ok('PATCH', `/api/cs/${se}`, { done: true, result: '병원 안내, 환불 완료' });
-  d = await ok('GET', '/api/cs');
-  assert.equal(d.counts.open, 2 - 1);
+  assert.equal((await ok('GET', '/api/cs')).counts.open, 1);
   assert.equal((await ok('GET', '/api/cs?status=done')).items[0].result, '병원 안내, 환불 완료');
-
-  // 반복 예약을 완료하면 다음 해(같은 날짜 +1년) 건이 새로 생긴다
-  await ok('PATCH', `/api/cs/${cal}`, { done: true });
-  d = await ok('GET', '/api/cs');
-  assert.equal(d.items.length, 1);
-  assert.equal(d.items[0].name, '이달력');
-  assert.equal(d.items[0].due_date, '2027-12-20');
-  assert.equal(d.items[0].repeat_yearly, 1);
-  const next = d.items[0].id;
-
-  // 완료를 취소하면 자동으로 만든 다음 해 건은 거둔다 (두 번 눌러도 중복되지 않는다)
-  await ok('PATCH', `/api/cs/${cal}`, { done: false });
-  d = await ok('GET', '/api/cs');
-  assert.deepEqual(d.items.map((i) => i.id), [cal]);
-  await ok('PATCH', `/api/cs/${cal}`, { done: true });
-  assert.equal((await ok('GET', '/api/cs')).items.length, 1);
-  assert.notEqual((await ok('GET', '/api/cs')).items[0].id, next);
+  await ok('PATCH', `/api/cs/${se}`, { done: false });
+  assert.equal((await ok('GET', '/api/cs')).counts.open, 2);
+  await ok('PATCH', `/api/cs/${se}`, { done: true });
 
   // 제품 주문 부탁도 같은 방식으로 기록한다
   const ord = (await ok('POST', '/api/cs', { date: today, category: 'order', name: '박주문', content: '○○연고 2개', due_date: addDays(today, 3) }, 201)).id;
