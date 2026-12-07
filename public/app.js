@@ -3,6 +3,7 @@ import { dueView } from './due.js';
 import { vendorsView } from './vendors.js';
 import { hospitalsView } from './hospitals.js';
 import { creditsView } from './credits.js';
+import { csView } from './cs.js';
 import { settingsView } from './settings.js';
 import { undoControls, clearUndo } from './undo.js';
 import './theme.js';
@@ -14,6 +15,7 @@ const TABS = [
   ['vendors', '제약회사 장부', vendorsView, 'vendors'],
   ['hospitals', '병원 외상 장부', hospitalsView, 'hospitals'],
   ['credits', '환자 외상 장부', creditsView, 'credits'],
+  ['cs', '고객 응대', csView, 'cs'],
   ['settings', '설정', settingsView, 'settings'],
 ];
 

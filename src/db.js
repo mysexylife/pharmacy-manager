@@ -146,6 +146,27 @@ CREATE TABLE IF NOT EXISTS credits (
   deleted_at TEXT
 );
 
+-- 고객 응대(CS): 부작용·환불 호소, 해마다 반복되는 예약(달력 등)을 한 곳에서 관리한다.
+-- category: side_effect(부작용) | refund(환불) | reservation(예약) | other(기타)
+-- due_date: 예약 물건을 전해 줄 날짜나 다시 연락할 날짜 (없을 수 있다)
+-- repeat_yearly: 완료하면 다음 해 같은 건이 자동으로 새로 생긴다 (next_id가 그 건)
+CREATE TABLE IF NOT EXISTS cs_cases (
+  id INTEGER PRIMARY KEY,
+  date TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('side_effect', 'refund', 'reservation', 'other')),
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  due_date TEXT,
+  repeat_yearly INTEGER NOT NULL DEFAULT 0,
+  done INTEGER NOT NULL DEFAULT 0,
+  done_date TEXT,
+  result TEXT NOT NULL DEFAULT '',
+  next_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   action TEXT NOT NULL,

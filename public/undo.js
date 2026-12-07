@@ -11,6 +11,7 @@ const DEL = {
   vendor_entries: (id) => `/api/entries/${id}`,
   hospital_entries: (id) => `/api/hospital-entries/${id}`,
   credits: (id) => `/api/credits/${id}`,
+  cs_cases: (id) => `/api/cs/${id}`,
   vendor_returns: (id) => `/api/returns/${id}`,
   vendor_loans: (id) => `/api/loans/${id}`,
   vendor_notes: (id) => `/api/notes/${id}`,

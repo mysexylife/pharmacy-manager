@@ -627,3 +627,16 @@ tr[hidden] { display: none !important; }
 .ed { cursor: text; border-bottom: 1px dotted transparent; }
 .ed:hover { border-bottom-color: var(--muted); }
 .plist input.cellinput { width: 150px; min-height: 28px; padding: 1px 6px; font-size: 14px; border: 1.5px solid var(--brand); border-radius: 6px; }
+
+/* 고객 응대 현황 */
+.csbar { padding: 0 20px; gap: 12px; flex-wrap: wrap; }
+.csbar .tabstrip { border-bottom: 0; }
+.cstable td.cscontent { max-width: 320px; white-space: normal; }
+.cstable td .badge { margin-left: 6px; }
+.cstable td:first-child + td .badge { margin-left: 0; }
+.cstable tr.justadded td { animation: justadded 2.2s ease-out; }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card, #fff); }
+.seg button { border: 0; background: none; padding: 7px 14px; font-size: 14px; color: var(--muted); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); font-weight: 600; }

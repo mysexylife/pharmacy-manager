@@ -164,6 +164,18 @@ export function buildRoutes(db, ctx = {}) {
     };
   }
 
+  // ---- 고객 응대(CS) -----------------------------------------------------
+  const CS_CATEGORIES = ['side_effect', 'refund', 'reservation', 'other'];
+  function csCategory(v) {
+    if (!CS_CATEGORIES.includes(v)) throw new HttpError(400, '종류가 올바르지 않습니다');
+    return v;
+  }
+  function csPhone(v) {
+    const phone = str(v, '연락처', { max: 20 });
+    if (phone && !/^[0-9+\-() ]+$/.test(phone)) throw new HttpError(400, '연락처는 숫자와 - 만 쓸 수 있습니다');
+    return phone;
+  }
+
   // ---- 환자 외상 ---------------------------------------------------------
   function creditRow(r, today, overdueDays) {
     const days = daysBetween(r.date, today);
@@ -196,6 +208,10 @@ export function buildRoutes(db, ctx = {}) {
       sql: `SELECT t.id, t.deleted_at, t.date, h.name || ' · ' || t.item || ' ' || (t.billed + t.paid) AS label
             FROM hospital_entries t JOIN hospitals h ON h.id = t.hospital_id WHERE t.deleted_at IS NOT NULL`,
     },
+    cs_cases: {
+      sql: `SELECT t.id, t.deleted_at, t.date, '고객 응대 · ' || t.name || ' ' || substr(t.content, 1, 20) AS label
+            FROM cs_cases t WHERE t.deleted_at IS NOT NULL`,
+    },
     credits: {
       sql: `SELECT t.id, t.deleted_at, t.date, '환자 외상 · ' || t.name || ' ' || t.amount AS label
             FROM credits t WHERE t.deleted_at IS NOT NULL`,
@@ -216,7 +232,7 @@ export function buildRoutes(db, ctx = {}) {
     const limit = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
     tx(db, () => {
       q('DELETE FROM vendor_entries WHERE deleted_at < ?').run(limit);
-      for (const t of ['vendor_returns', 'vendor_loans', 'vendor_notes', 'hospital_entries', 'hospital_advances', 'credits']) {
+      for (const t of ['vendor_returns', 'vendor_loans', 'vendor_notes', 'hospital_entries', 'hospital_advances', 'credits', 'cs_cases']) {
         q(`DELETE FROM ${t} WHERE deleted_at < ?`).run(limit);
       }
     });
@@ -887,6 +903,96 @@ export function buildRoutes(db, ctx = {}) {
         const rowId = id(params.id);
         softDelete('credits', rowId);
         audit(db, 'credit.delete', String(rowId));
+        return { body: { ok: true } };
+      },
+    },
+
+    // ===== 고객 응대(CS) ======================================================
+    {
+      // status: open(처리 중, 기본) | done(완료 내역). category로 종류를 걸러 볼 수 있다.
+      // 건수는 검색·종류와 상관없이 전체 처리 중 기준이다. 처리 중인 건은 약속일이 빠른 순서로 보여 준다.
+      method: 'GET', path: '/api/cs', access: 'user',
+      handler: ({ query }) => {
+        const today = todayKST();
+        const done = query.get('status') === 'done' ? 1 : 0;
+        const category = query.get('category') || '';
+        const search = (query.get('q') || '').trim();
+        let rows = q(`SELECT id, date, category, name, phone, content, due_date, repeat_yearly, done, done_date, result
+          FROM cs_cases WHERE deleted_at IS NULL AND done = ?
+          ORDER BY ${done ? 'done_date DESC, id DESC' : "COALESCE(due_date, '9999-12-31'), date, id"}`).all(done);
+        if (category) rows = rows.filter((r) => r.category === category);
+        if (search) rows = rows.filter((r) => r.name.includes(search) || r.content.includes(search) || r.phone.includes(search));
+        const open = q('SELECT category, due_date FROM cs_cases WHERE deleted_at IS NULL AND done = 0').all();
+        const count = (c) => open.filter((r) => r.category === c).length;
+        return {
+          body: {
+            items: rows.map((r) => ({ ...r, late: !r.done && !!r.due_date && r.due_date < today })),
+            counts: {
+              open: open.length, done: q('SELECT COUNT(*) AS n FROM cs_cases WHERE deleted_at IS NULL AND done = 1').get().n,
+              side_effect: count('side_effect'), refund: count('refund'), reservation: count('reservation'), other: count('other'),
+              late: open.filter((r) => r.due_date && r.due_date < today).length,
+            },
+          },
+        };
+      },
+    },
+    {
+      method: 'POST', path: '/api/cs', access: 'user',
+      handler: ({ body }) => {
+        const r = q(`INSERT INTO cs_cases (date, category, name, phone, content, due_date, repeat_yearly)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+          date(body.date), csCategory(body.category), str(body.name, '고객 이름', { required: true, max: 60 }),
+          csPhone(body.phone), str(body.content, '내용', { max: 500 }),
+          body.due_date ? date(body.due_date, '약속 날짜') : null, flag(body.repeat_yearly),
+        );
+        audit(db, 'cs.create', `${body.name} ${body.category}`);
+        return { status: 201, body: { id: Number(r.lastInsertRowid) } };
+      },
+    },
+    {
+      method: 'PATCH', path: '/api/cs/:id', access: 'user',
+      handler: ({ params, body }) => tx(db, () => {
+        const c = must(q('SELECT * FROM cs_cases WHERE id = ? AND deleted_at IS NULL').get(id(params.id)));
+        if (body.category !== undefined) q('UPDATE cs_cases SET category = ? WHERE id = ?').run(csCategory(body.category), c.id);
+        if (body.date !== undefined) q('UPDATE cs_cases SET date = ? WHERE id = ?').run(date(body.date), c.id);
+        if (body.name !== undefined) q('UPDATE cs_cases SET name = ? WHERE id = ?').run(str(body.name, '고객 이름', { required: true, max: 60 }), c.id);
+        if (body.phone !== undefined) q('UPDATE cs_cases SET phone = ? WHERE id = ?').run(csPhone(body.phone), c.id);
+        if (body.content !== undefined) q('UPDATE cs_cases SET content = ? WHERE id = ?').run(str(body.content, '내용', { max: 500 }), c.id);
+        if (body.result !== undefined) q('UPDATE cs_cases SET result = ? WHERE id = ?').run(str(body.result, '처리 결과', { max: 500 }), c.id);
+        if (body.due_date !== undefined) q('UPDATE cs_cases SET due_date = ? WHERE id = ?').run(body.due_date ? date(body.due_date, '약속 날짜') : null, c.id);
+        if (body.repeat_yearly !== undefined) q('UPDATE cs_cases SET repeat_yearly = ? WHERE id = ?').run(flag(body.repeat_yearly), c.id);
+        if (body.done !== undefined && flag(body.done) !== c.done) {
+          if (body.done) {
+            const when = body.done_date ? date(body.done_date, '완료 날짜') : todayKST();
+            q('UPDATE cs_cases SET done = 1, done_date = ? WHERE id = ?').run(when, c.id);
+            // 해마다 반복하는 건은 완료하면 다음 해 같은 건이 자동으로 생긴다
+            const repeat = body.repeat_yearly !== undefined ? flag(body.repeat_yearly) : c.repeat_yearly;
+            if (repeat && !c.next_id) {
+              const next = q(`INSERT INTO cs_cases (date, category, name, phone, content, due_date, repeat_yearly)
+                VALUES (?, ?, ?, ?, ?, ?, 1)`).run(
+                when, c.category, c.name, c.phone, c.content, addMonths(c.due_date ?? when, 12),
+              );
+              q('UPDATE cs_cases SET next_id = ? WHERE id = ?').run(Number(next.lastInsertRowid), c.id);
+            }
+          } else {
+            q('UPDATE cs_cases SET done = 0, done_date = NULL WHERE id = ?').run(c.id);
+            // 완료를 취소하면 그때 자동으로 만든 다음 해 건은 (아직 처리 전이면) 거둔다
+            if (c.next_id) {
+              q('UPDATE cs_cases SET deleted_at = ? WHERE id = ? AND done = 0 AND deleted_at IS NULL').run(now(), c.next_id);
+              q('UPDATE cs_cases SET next_id = NULL WHERE id = ?').run(c.id);
+            }
+          }
+        }
+        audit(db, 'cs.update', `${c.name} ${JSON.stringify(body)}`);
+        return { body: { ok: true } };
+      }),
+    },
+    {
+      method: 'DELETE', path: '/api/cs/:id', access: 'user',
+      handler: ({ params }) => {
+        const rowId = id(params.id);
+        softDelete('cs_cases', rowId);
+        audit(db, 'cs.delete', String(rowId));
         return { body: { ok: true } };
       },
     },
