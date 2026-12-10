@@ -1,0 +1,12 @@
+{
+  "name": "shortdrama",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 숏드라마 제작용 로컬 웹앱 (Claude MCP 연결, 이미지·영상 병렬 생성, 검수, 9:16 내보내기)",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  }
+}
