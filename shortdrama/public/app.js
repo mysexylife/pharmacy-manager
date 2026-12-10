@@ -38,7 +38,8 @@ function renderHeader() {
 const cur = () => S.project?.cuts.find((c) => c.id === S.cutId);
 const sv = (c, kind) => c?.[kind].versions.find((v) => v.id === c[kind].selected);
 const lib = () => S.state.library.refs;
-const land = () => S.project?.aspect === '16:9';
+const arCss = () => (S.project?.aspect || '9:16').replace(':', ' / ');
+const arLabel = (a) => ({ '9:16': '세로 쇼츠', '16:9': '가로 롱폼', '1:1': '정사각', '4:5': '인스타 세로', '3:4': '3:4', '4:3': '4:3', '21:9': '시네마' }[a] || '직접 입력');
 
 // ================= 홈 =================
 function steps(p) {
@@ -68,7 +69,7 @@ async function renderHome() {
       ['영상을 만드세요', `영상이 없는 컷 ${p.cuts.filter((x) => !x.video.selected).length}개. 480p 초안으로 먼저 확인하는 것을 권장합니다.`, '<button class="pri" data-go="work">컷별 제작으로</button>'],
       ['내보내기', '모든 컷에 영상이 있습니다. 확정한 뒤 해상도를 골라 9:16 MP4로 내보내세요.', '<button class="pri" data-go="export">내보내기</button>'],
     ][Math.min(now < 0 ? 4 : now, 4)];
-    next = `<div class="card"><h3>작품: ${esc(p.title)}</h3><span class="mut">${p.aspect === '16:9' ? '롱폼 16:9' : '쇼츠 9:16'} · ${n}컷 · ${p.cuts.reduce((a, x) => a + x.duration, 0)}초</span>
+    next = `<div class="card"><h3>작품: ${esc(p.title)}</h3><span class="mut">${p.aspect} (${arLabel(p.aspect)}) · ${n}컷 · ${p.cuts.reduce((a, x) => a + x.duration, 0)}초</span>
       <div class="steps">${['대본', '영상 프롬프트', '이미지', '제작', '결과'].map((l, i) => `<span class="${done[i] ? 'done' : i === now ? 'now' : ''}">${done[i] ? '✓ ' : ''}${l}</span>`).join('')}</div>
       <div class="card" style="background:var(--panel2);margin:0"><small class="mut">다음 할 일</small><h3>${T[0]}</h3><p class="mut">${T[1]}</p><div class="row">${T[2]}</div></div></div>`;
   }
@@ -89,11 +90,13 @@ async function renderHome() {
 }
 function newProjectModal() {
   const m = modal(`<h3>새 작품 시작하기</h3><label>작품 이름</label><input type="text" id="np_t" placeholder="예: 청소부 아줌마는 회장님이었다">
-    <label>형식</label><div class="radio"><label><input type="radio" name="np_a" value="9:16" checked> 쇼츠 — 세로 9:16 · 1분 안팎</label><label><input type="radio" name="np_a" value="16:9"> 롱폼 — 가로 16:9</label></div>
+    <label>화면비</label><div class="row"><select id="np_a">${S.state.aspects.map((a) => `<option value="${a}">${a} · ${arLabel(a)}</option>`).join('')}<option value="custom">직접 입력…</option></select><input type="text" id="np_c" placeholder="예: 2:3" style="width:90px" hidden></div>
+    <p class="mut">나중에 내보내기 탭에서 바꿀 수 있습니다. 이미 만든 이미지·영상은 비율이 달라지면 내보낼 때 가운데 기준으로 맞춰 잘립니다.</p>
     <div class="row" style="margin-top:14px"><button class="pri" id="np_ok">작품 만들기</button><button id="np_no">취소</button></div>`);
   $('#np_t').focus(); $('#np_no').onclick = closeModal;
+  $('#np_a').onchange = (e) => { $('#np_c').hidden = e.target.value !== 'custom'; };
   $('#np_ok').onclick = guard(async () => {
-    const p = await api('POST', '/api/projects', { title: $('#np_t').value.trim() || '새 숏드라마', aspect: m.querySelector('[name=np_a]:checked').value });
+    const p = await api('POST', '/api/projects', { title: $('#np_t').value.trim() || '새 숏드라마', aspect: $('#np_a').value === 'custom' ? $('#np_c').value : $('#np_a').value });
     closeModal(); await loadState(); await loadProject(p.id); S.tab = 'home'; render();
   });
 }
@@ -117,7 +120,7 @@ function renderWork() {
   </section>
   <section class="center" id="center"></section>
   <section class="right" id="right"></section>
-  <div class="hist ${land() ? 'land' : ''}" id="hist"></div></div>`;
+  <div class="hist" id="hist" style="--ar:${arCss()}"></div></div>`;
   renderCenter(); renderRight(); renderHist();
   const v = $('#view');
   $('#search').oninput = (e) => { S.q = e.target.value; const pos = e.target.selectionStart; renderWork(); const s = $('#search'); s.focus(); s.setSelectionRange(pos, pos); };
@@ -153,10 +156,11 @@ function renderCenter() {
   if (!c) return (el.innerHTML = '<p class="mut">컷을 선택하세요</p>');
   const iv = sv(c, 'image'), vv = sv(c, 'video'), show = S.kind === 'video' ? vv : iv, st = c.status[S.kind];
   const busy = ['queued', 'running'].includes(st);
+  el.style.setProperty('--ar', arCss());
   el.innerHTML = `<div class="row"><b>컷 ${esc(c.label)}</b><span class="mut">${esc(c.dialogue.slice(0, 40))}</span></div>
     <div class="seg"><button data-k="image" class="${S.kind === 'image' ? 'on' : ''}">이미지</button><button data-k="video" class="${S.kind === 'video' ? 'on' : ''}">영상</button></div>
     <div class="mut">진행 상태 · <span class="chip ${st}">${STATUS[st]}</span>${busy ? ' 새 버전 생성 중' : ''}</div>
-    <div class="stage ${land() ? 'land' : ''}" id="stage">${show ? (S.kind === 'video' ? `<video src="${url(show.file)}" controls loop playsinline></video>` : `<img src="${url(show.file)}">`) : (S.kind === 'video' && iv ? `<img src="${url(iv.file)}" style="opacity:.5">` : '아직 없습니다')}
+    <div class="stage" id="stage" style="aspect-ratio:${arCss()}">${show ? (S.kind === 'video' ? `<video src="${url(show.file)}" controls loop playsinline></video>` : `<img src="${url(show.file)}">`) : (S.kind === 'video' && iv ? `<img src="${url(iv.file)}" style="opacity:.5">` : '아직 없습니다')}
       ${busy ? `<div class="busy">⏳<small>${STATUS[st]}…</small></div>` : ''}</div>
     <div class="row"><button id="playAll">▶ 전체 순서 미리보기</button>
       <button type="button" onclick="document.getElementById('replace').click()">파일 교체/추가</button><input type="file" id="replace" hidden accept="${S.kind === 'image' ? 'image/*' : 'video/*'}"></div>
@@ -375,7 +379,9 @@ function renderExport() {
   const p = S.project; if (!p) return ($('#view').innerHTML = '<div class="page">작품을 선택하세요</div>');
   const total = p.cuts.reduce((s, c) => s + c.duration, 0);
   const noVideo = p.cuts.filter((c) => !c.video.selected);
-  $('#view').innerHTML = `<div class="page"><div class="card"><h3>${esc(p.title)} — ${p.cuts.length}컷 · ${total}초 · ${p.aspect}</h3>
+  $('#view').innerHTML = `<div class="page"><div class="card"><h3>${esc(p.title)} — ${p.cuts.length}컷 · ${total}초</h3>
+    <div class="row"><label style="margin:0">화면비 <select id="asp">${[...new Set([...S.state.aspects, p.aspect])].map((a) => `<option value="${a}" ${a === p.aspect ? 'selected' : ''}>${a} · ${arLabel(a)}</option>`).join('')}<option value="custom">직접 입력…</option></select></label><input type="text" id="aspC" placeholder="예: 2:3" style="width:90px" hidden></div>
+    <p class="mut">비율이 다른 컷은 가운데 기준으로 맞춰 잘립니다. 영상 모델은 지원하는 가장 가까운 비율로 생성됩니다 (이미 만든 컷은 그대로).</p>
     <p>${noVideo.length ? `<span class="warn">영상 없는 컷: ${noVideo.map((c) => c.label).join(', ')} (이미지가 있으면 정지 이미지로 대체, 없으면 건너뜀)</span>` : '<span class="ok">모든 컷에 선택된 영상이 있습니다</span>'}</p>
     <p class="mut">타임라인 순서대로 배치하고 각 컷 길이에 맞춰 자릅니다(짧으면 마지막 프레임 유지). 생성 API 키는 필요 없습니다.</p></div>
     <div class="card"><h3>배경음악·오디오</h3>
@@ -386,6 +392,11 @@ function renderExport() {
       <table>${p.exports.map((e) => `<tr><td>${when(e.createdAt)}</td><td>${esc(e.label)}</td><td>${e.seconds}s · ${e.cuts}컷</td><td><a href="${url(e.file)}" download style="color:var(--ac)">다운로드</a></td><td>${e.warnings.length ? `<span class="warn" title="${esc(e.warnings.join('\n'))}">경고 ${e.warnings.length}</span>` : ''}</td></tr>`).join('')}</table></div></div>`;
   const saveVol = guard(async () => { S.project = await api('PUT', '/api/projects/' + p.id, { musicVolume: $('#mv').value, origVolume: $('#ov').value }); toast('저장됨'); });
   $('#mv').onchange = saveVol; $('#ov').onchange = saveVol;
+  $('#asp').onchange = guard(async (e) => {
+    if (e.target.value === 'custom') { $('#aspC').hidden = false; $('#aspC').focus(); return; }
+    S.project = await api('PUT', '/api/projects/' + p.id, { aspect: e.target.value }); await loadState(); toast('화면비 변경됨'); renderExport();
+  });
+  $('#aspC').onchange = guard(async (e) => { S.project = await api('PUT', '/api/projects/' + p.id, { aspect: e.target.value }); await loadState(); toast('화면비 변경됨'); renderExport(); });
   $('#musicIn').onchange = guard(async (e) => { const f = e.target.files[0]; if (!f) return; S.project = await api('POST', `/api/projects/${p.id}/music`, undefined, { data: f, name: f.name }); renderExport(); });
   if ($('#rmMusic')) $('#rmMusic').onclick = guard(async () => { S.project = await api('DELETE', `/api/projects/${p.id}/music`); renderExport(); });
   $('#doExp').onclick = guard(async () => {

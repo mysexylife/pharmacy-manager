@@ -5,6 +5,7 @@ import path from 'node:path';
 import * as store from './store.js';
 import { httpError } from './store.js';
 import * as jobs from './jobs.js';
+import { normalizeAspect, PRESET_ASPECTS } from './aspect.js';
 import * as pp from './proposals.js';
 import { exportProject, PRESETS } from './exporter.js';
 import { handleMcpHttp, tokenOk, mcpStatus } from './mcp.js';
@@ -55,7 +56,7 @@ const fname = (req) => { try { return decodeURIComponent(req.headers['x-filename
 const routes = [];
 const R = (method, re, fn) => routes.push([method, new RegExp('^' + re + '$'), fn]);
 
-R('GET', '/api/state', async () => ({ settings: store.publicSettings(await store.getSettings()), library: await store.getLibrary(), projects: await store.listProjects(), inbox: (await store.getInbox()).items.filter((i) => i.status === 'pending').length, presets: PRESETS }));
+R('GET', '/api/state', async () => ({ settings: store.publicSettings(await store.getSettings()), library: await store.getLibrary(), projects: await store.listProjects(), inbox: (await store.getInbox()).items.filter((i) => i.status === 'pending').length, presets: PRESETS, aspects: PRESET_ASPECTS }));
 R('GET', '/api/settings', async () => store.publicSettings(await store.getSettings()));
 R('PUT', '/api/settings', async ({ body }) => {
   await store.updateSettings((s) => {
@@ -87,9 +88,10 @@ R('GET', '/api/connector', async ({ ports }) => {
 R('POST', '/api/connector/rotate', async () => { await store.updateSettings((s) => { s.connector.token = crypto.randomBytes(24).toString('hex'); }); return { ok: true }; });
 
 R('GET', '/api/projects/([\\w-]+)', async ({ m }) => { const p = await store.getProject(m[1]); if (!p) throw httpError(404, '프로젝트 없음'); return p; });
-R('POST', '/api/projects', async ({ body }) => store.createProject({ title: body.title, aspect: body.aspect }));
+R('POST', '/api/projects', async ({ body }) => store.createProject({ title: body.title, aspect: body.aspect == null ? '9:16' : normalizeAspect(body.aspect, null) || (() => { throw httpError(400, '화면비는 W:H 형식 (예: 16:9, 4:5)'); })() }));
 R('PUT', '/api/projects/([\\w-]+)', async ({ m, body }) => store.updateProject(m[1], (p) => {
   if (typeof body.title === 'string') p.title = body.title;
+  if (body.aspect != null) { const a = normalizeAspect(body.aspect, null); if (!a) throw httpError(400, '화면비는 W:H 형식 (예: 16:9, 4:5)'); p.aspect = a; }
   if (typeof body.plot === 'string') p.plot = body.plot;
   if (typeof body.script === 'string') p.script = body.script;
   if (body.musicVolume != null) p.musicVolume = store.clampNum(body.musicVolume, 0, 2, 0.25);

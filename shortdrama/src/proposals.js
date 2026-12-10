@@ -1,6 +1,7 @@
 // Claude가 보낸 요청(프로젝트 전달·순서/길이 변경·프롬프트 수정)을 검증·보관·적용한다.
 import * as store from './store.js';
 import * as jobs from './jobs.js';
+import { normalizeAspect } from './aspect.js';
 import { httpError, makeCut, clampNum, normRefs } from './store.js';
 
 const pick = (o, ...keys) => { for (const k of keys) if (o?.[k] != null) return o[k]; return undefined; };
@@ -30,7 +31,7 @@ export function normalizeImport(raw) {
     if (!/^[A-Z0-9_가-힣-]{1,24}$/.test(id)) throw httpError(400, `references[${i}].id 형식 오류`);
     return { id, type, name: String(r.name || id), prompt: String(r.prompt || r.imagePrompt || ''), description: String(r.description || '') };
   });
-  return { references, aspect: raw.aspect === '16:9' ? '16:9' : '9:16', title: raw.title || raw['제목'] || '', plot: raw.plot || raw['플롯'] || '', script: raw.script || raw['대본'] || '', cuts };
+  return { references, aspect: normalizeAspect(raw.aspect), title: raw.title || raw['제목'] || '', plot: raw.plot || raw['플롯'] || '', script: raw.script || raw['대본'] || '', cuts };
 }
 
 export async function applyImport(payload, projectId) {

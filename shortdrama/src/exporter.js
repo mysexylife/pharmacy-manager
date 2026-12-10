@@ -5,11 +5,13 @@ import path from 'node:path';
 import os from 'node:os';
 import * as store from './store.js';
 import { run } from './providers.js';
+import { outputSize } from './aspect.js';
 
+// short: 짧은 변 픽셀. 실제 출력 크기는 작품 화면비에 따라 계산한다 (9:16 → 540x960, 16:9 → 960x540, 1:1 → 540x540 …)
 export const PRESETS = {
-  draft: { w: 540, h: 960, crf: 30, preset: 'veryfast', label: '초안 540x960' },
-  720: { w: 720, h: 1280, crf: 23, preset: 'medium', label: '720x1280' },
-  1080: { w: 1080, h: 1920, crf: 20, preset: 'medium', label: '1080x1920' },
+  draft: { short: 540, crf: 30, preset: 'veryfast', label: '초안 (짧은 변 540)' },
+  720: { short: 720, crf: 23, preset: 'medium', label: '720p급 (짧은 변 720)' },
+  1080: { short: 1080, crf: 20, preset: 'medium', label: '1080p급 (짧은 변 1080)' },
 };
 
 async function hasAudio(file) {
@@ -22,8 +24,7 @@ export async function exportProject(projectId, { quality = 'draft' } = {}) {
   if (!pr) throw store.httpError(404, '프로젝트 없음');
   const base = PRESETS[quality];
   if (!base) throw store.httpError(400, '알 수 없는 해상도');
-  const land = pr.aspect === '16:9'; // 롱폼은 가로로 뒤집어 출력
-  const q = { ...base, w: land ? base.h : base.w, h: land ? base.w : base.h };
+  const q = { ...base, ...outputSize(pr.aspect, base.short) };
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'sd-exp-'));
   const warnings = [];
   const segs = [];
@@ -63,7 +64,7 @@ export async function exportProject(projectId, { quality = 'draft' } = {}) {
     } else {
       await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', outAbs]);
     }
-    const entry = { id: store.uid('x_'), file: rel, quality, label: q.label + (land ? ' (가로)' : ''), seconds: total, cuts: segs.length, warnings, createdAt: new Date().toISOString() };
+    const entry = { id: store.uid('x_'), file: rel, quality, label: `${q.w}x${q.h} (${pr.aspect})`, seconds: total, cuts: segs.length, warnings, createdAt: new Date().toISOString() };
     await store.updateProject(projectId, (p) => { p.exports.unshift(entry); p.exports = p.exports.slice(0, 30); });
     return entry;
   } finally {

@@ -210,3 +210,23 @@ test('references 등록 → 이미지 없는 카드 → 생성 결과는 확인 
   const v = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'json', path.join(process.env.SHORTDRAMA_DATA, e.file)]).toString()).streams[0];
   assert.deepEqual([v.width, v.height], [960, 540]);
 });
+
+test('화면비 일반화: 1:1, 4:5, 21:9, 직접 입력 비율로 내보내기, 잘못된 값 거부', async () => {
+  const { projectId } = await api('POST', '/api/import', { json: shots(2) });
+  const p = await api('GET', `/api/projects/${projectId}`);
+  await api('POST', `/api/projects/${projectId}/generate`, { cutIds: p.cuts.map((c) => c.id), kind: 'image', confirm: true });
+  await waitIdle(projectId, 'image');
+  const dims = async (q) => { const e = await api('POST', `/api/projects/${projectId}/export`, { quality: q }); const v = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'json', path.join(process.env.SHORTDRAMA_DATA, e.file)]).toString()).streams[0]; return [v.width, v.height]; };
+  for (const [asp, want] of [['1:1', [540, 540]], ['4:5', [540, 676]], ['21:9', [1260, 540]], ['2:3', [540, 810]], ['16:9', [960, 540]]]) {
+    await api('PUT', `/api/projects/${projectId}`, { aspect: asp });
+    assert.deepEqual(await dims('draft'), want, asp);
+  }
+  await api('PUT', `/api/projects/${projectId}`, { aspect: '9:16' });
+  assert.deepEqual(await dims('720'), [720, 1280]);
+  await assert.rejects(api('PUT', `/api/projects/${projectId}`, { aspect: 'abc' }), /화면비/);
+  await assert.rejects(api('PUT', `/api/projects/${projectId}`, { aspect: '50:1' }), /화면비/);
+  const { videoAspect, imageSize } = await import('../src/aspect.js');
+  assert.equal(videoAspect('4:5'), '3:4'); assert.equal(videoAspect('2.35:1'), '21:9'); assert.equal(imageSize('4:5'), '1024x1536'); assert.equal(imageSize('1:1'), '1024x1024'); assert.equal(imageSize('21:9'), '1536x1024');
+  const np = await api('POST', '/api/projects', { title: 'sq', aspect: '1:1' });
+  assert.equal(np.aspect, '1:1');
+});

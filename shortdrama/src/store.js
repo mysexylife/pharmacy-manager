@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { normalizeAspect } from './aspect.js';
 
 export const DATA = path.resolve(process.env.SHORTDRAMA_DATA || path.join(import.meta.dirname, '..', 'data'));
 export const bus = new EventEmitter();
@@ -129,7 +130,7 @@ export const getProject = (id) => readJson(p('projects', safeId(id), 'project.js
 const safeId = (id) => { if (!/^[\w-]+$/.test(String(id))) throw httpError(400, '잘못된 ID'); return id; };
 
 export async function createProject({ title = '새 프로젝트', plot = '', script = '', cuts = [], aspect = '9:16' } = {}) {
-  const pr = { id: uid('p_'), aspect: aspect === '16:9' ? '16:9' : '9:16', title: str(title) || '새 프로젝트', plot: str(plot), script: str(script), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), cuts: cuts.map(makeCut), music: null, musicVolume: 0.25, origVolume: 1, exports: [] };
+  const pr = { id: uid('p_'), aspect: normalizeAspect(aspect), title: str(title) || '새 프로젝트', plot: str(plot), script: str(script), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), cuts: cuts.map(makeCut), music: null, musicVolume: 0.25, origVolume: 1, exports: [] };
   await writeJson(p('projects', pr.id, 'project.json'), pr);
   bus.emit('change', { scope: 'project', id: pr.id });
   return pr;

@@ -1,6 +1,7 @@
 // 컷 단위 생성 작업 큐: 동시 실행 한도(설정값), 컷별 상태, 실패 컷만 재실행, 버전 이력 보존
 import * as store from './store.js';
 import * as prov from './providers.js';
+import { imageSize, videoAspect } from './aspect.js';
 
 const queue = [];
 const live = new Map(); // jobId -> job
@@ -80,14 +81,14 @@ async function runJob(job) {
       const refs = cut.refs.map((id) => lib.refs.find((r) => r.id === id)).filter(Boolean);
       const imgRefs = refs.filter((r) => r.type !== 'voice' && r.file);
       usedPrompt = cut.imagePrompt + (imgRefs.length ? `\n\n[레퍼런스 이미지 ${imgRefs.map((r, i) => `${i + 1}=${r.id}(${r.name})`).join(', ')} 의 외형·배경을 일관되게 유지]` : '');
-      const sz = pr.aspect === '16:9' ? { ...s, imageSize: '1536x1024' } : s;
+      const sz = { ...s, imageSize: imageSize(pr.aspect) };
       out = mock ? await prov.mockImage({ prompt: usedPrompt }) : await prov.openaiImage({ settings: sz, prompt: usedPrompt, refFiles: imgRefs.map((r) => r.file).filter(Boolean) });
     } else {
       const imgV = cut.image.versions.find((v) => v.id === cut.image.selected);
       if (!imgV) throw new Error('선택된 이미지가 없습니다');
       usedPrompt = cut.videoPrompt || cut.imagePrompt;
       const dialogue = cut.dialogue ? `\n대사: "${cut.dialogue}"` : '';
-      const args = { settings: s, prompt: usedPrompt + dialogue, imageFile: imgV.file, resolution: job.resolution, duration: clipSeconds(cut.duration), generateAudio: s.generateAudio, aspect: pr.aspect };
+      const args = { settings: s, prompt: usedPrompt + dialogue, imageFile: imgV.file, resolution: job.resolution, duration: clipSeconds(cut.duration), generateAudio: s.generateAudio, aspect: videoAspect(pr.aspect) };
       out = mock ? await prov.mockVideo(args) : await prov.falVideo(args);
     }
     const rel = await store.writeAsset(`projects/${projectId}/${kind}`, out.ext, out.buf);
