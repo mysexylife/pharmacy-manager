@@ -7,7 +7,7 @@ import { httpError } from './store.js';
 import * as jobs from './jobs.js';
 import * as pp from './proposals.js';
 import { exportProject, PRESETS } from './exporter.js';
-import { handleMcpHttp, tokenOk } from './mcp.js';
+import { handleMcpHttp, tokenOk, mcpStatus } from './mcp.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.json': 'application/json' };
@@ -82,12 +82,12 @@ R('GET', '/api/connector', async ({ ports }) => {
   const s = await store.getSettings();
   const tok = s.connector.token;
   const base = s.connector.publicBase;
-  return { enabled: s.connector.enabled, localUrl: `http://127.0.0.1:${ports.main}/mcp`, tunnelTarget: `http://127.0.0.1:${ports.connector}`, remoteUrl: base ? `${base}/mcp/${tok}` : '', remotePathTemplate: `/mcp/${tok}`, hasPublicBase: !!base };
+  return { enabled: s.connector.enabled, localUrl: `http://127.0.0.1:${ports.main}/mcp`, tunnelTarget: `http://127.0.0.1:${ports.connector}`, remoteUrl: base ? `${base}/mcp/${tok}` : '', remotePathTemplate: `/mcp/${tok}`, hasPublicBase: !!base, lastCallAt: mcpStatus.lastAt, client: mcpStatus.client };
 });
 R('POST', '/api/connector/rotate', async () => { await store.updateSettings((s) => { s.connector.token = crypto.randomBytes(24).toString('hex'); }); return { ok: true }; });
 
 R('GET', '/api/projects/([\\w-]+)', async ({ m }) => { const p = await store.getProject(m[1]); if (!p) throw httpError(404, '프로젝트 없음'); return p; });
-R('POST', '/api/projects', async ({ body }) => store.createProject({ title: body.title }));
+R('POST', '/api/projects', async ({ body }) => store.createProject({ title: body.title, aspect: body.aspect }));
 R('PUT', '/api/projects/([\\w-]+)', async ({ m, body }) => store.updateProject(m[1], (p) => {
   if (typeof body.title === 'string') p.title = body.title;
   if (typeof body.plot === 'string') p.plot = body.plot;
@@ -141,29 +141,48 @@ R('POST', '/api/projects/([\\w-]+)/cancel', async ({ m }) => ({ cancelled: await
 R('GET', '/api/jobs', async () => jobs.listJobs());
 
 // 라이브러리
+const REF_TYPES = ['character', 'background', 'prop', 'voice'];
+const addRef = (l, { type, name, id, prompt = '', file = null }) => {
+  if (!REF_TYPES.includes(type)) throw httpError(400, 'type 오류');
+  const prefix = { character: 'C', background: 'B', prop: 'P', voice: 'V' }[type];
+  id = (id || '').trim().toUpperCase();
+  if (!id) { let n = 1; while (l.refs.some((r) => r.id === prefix + n)) n++; id = prefix + n; }
+  if (!/^[A-Z0-9_가-힣-]{1,24}$/.test(id)) throw httpError(400, 'ID 형식 오류');
+  if (l.refs.some((r) => r.id === id)) throw httpError(409, `이미 있는 ID: ${id}`);
+  l.refs.push({ id, type, name: name || id, file, pendingFile: null, prompt, description: '', status: 'idle', error: '' });
+};
+// 파일과 함께 등록 (이미지/목소리)
 R('POST', '/api/library', async ({ req, url }) => {
-  const type = url.searchParams.get('type'), name = url.searchParams.get('name') || '';
-  if (!['character', 'background', 'voice'].includes(type)) throw httpError(400, 'type 오류');
+  const type = url.searchParams.get('type');
+  if (!REF_TYPES.includes(type)) throw httpError(400, 'type 오류');
   const e = needExt(ext(fname(req), type === 'voice' ? 'mp3' : 'png'), type === 'voice' ? AUDIO : IMG, type === 'voice' ? '오디오' : '이미지');
   const rel = await store.writeAsset('library', e, await readBody(req));
-  const lib = await store.updateLibrary((l) => {
-    const prefix = { character: 'C', background: 'B', voice: 'V' }[type];
-    let id = (url.searchParams.get('id') || '').trim().toUpperCase();
-    if (!id) { let n = 1; while (l.refs.some((r) => r.id === prefix + n)) n++; id = prefix + n; }
-    if (l.refs.some((r) => r.id === id)) throw httpError(409, `이미 있는 ID: ${id}`);
-    l.refs.push({ id, type, name: name || id, file: rel, description: url.searchParams.get('description') || '' });
-  });
-  return lib;
+  return store.updateLibrary((l) => addRef(l, { type, name: url.searchParams.get('name') || '', id: url.searchParams.get('id') || '', file: rel }));
 });
+// 이미지 없는 카드 등록 (프롬프트만) → 나중에 생성/첨부
+R('POST', '/api/library/card', async ({ body }) => store.updateLibrary((l) => addRef(l, { type: body.type, name: String(body.name || ''), id: body.id || '', prompt: String(body.prompt || '') })));
+R('POST', '/api/library/([\\w-]+)/image', async ({ m, req }) => {
+  const rel = await store.writeAsset('library', needExt(ext(fname(req), 'png'), IMG, '이미지'), await readBody(req));
+  return store.updateLibrary((l) => { const r = l.refs.find((x) => x.id === m[1]); if (!r) throw httpError(404, '없음'); r.file = rel; r.pendingFile = null; r.status = 'done'; });
+});
+R('POST', '/api/library/generate/plan', async ({ body }) => jobs.planRefs(body.ids));
+R('POST', '/api/library/generate', async ({ body }) => { if (body.confirm !== true) throw httpError(400, '유료 생성은 확인(confirm) 후 실행됩니다'); return jobs.enqueueRefs(body.ids); });
+R('POST', '/api/library/([\\w-]+)/use', async ({ m }) => store.updateLibrary((l) => { const r = l.refs.find((x) => x.id === m[1]); if (!r?.pendingFile) throw httpError(409, '확인할 새 이미지가 없습니다'); r.file = r.pendingFile; r.pendingFile = null; }));
+R('POST', '/api/library/([\\w-]+)/discard', async ({ m }) => store.updateLibrary((l) => { const r = l.refs.find((x) => x.id === m[1]); if (r) r.pendingFile = null; }));
 R('PUT', '/api/library/([\\w-]+)', async ({ m, body }) => store.updateLibrary((l) => {
   const r = l.refs.find((x) => x.id === m[1]); if (!r) throw httpError(404, '없음');
   if (typeof body.name === 'string') r.name = body.name;
   if (typeof body.description === 'string') r.description = body.description;
+  if (typeof body.prompt === 'string') r.prompt = body.prompt;
 }));
 R('DELETE', '/api/library/([\\w-]+)', async ({ m }) => store.updateLibrary((l) => { l.refs = l.refs.filter((r) => r.id !== m[1]); }));
 
 // Claude 요청함
-R('GET', '/api/inbox', async () => (await store.getInbox()).items);
+R('GET', '/api/inbox', async () => {
+  const items = (await store.getInbox()).items;
+  for (const it of items) if (it.type === 'generate' && it.status === 'pending') it.plan = await jobs.plan(it.payload.projectId, { cutIds: it.payload.cutIds, kind: it.payload.kind, resolution: it.payload.resolution }).catch(() => null);
+  return items;
+});
 R('POST', '/api/inbox/([\\w-]+)/apply', async ({ m }) => pp.applyProposal(m[1]));
 R('POST', '/api/inbox/([\\w-]+)/reject', async ({ m }) => { await pp.rejectProposal(m[1]); return { ok: true }; });
 
@@ -181,7 +200,7 @@ async function handleApi(req, res, ports) {
   for (const [method, re, fn] of routes) {
     if (method !== req.method) continue;
     const m = re.exec(url.pathname); if (!m) continue;
-    const needsBody = ['POST', 'PUT', 'DELETE'].includes(method) && !/\/(upload|music)$|^\/api\/library$/.test(url.pathname);
+    const needsBody = ['POST', 'PUT', 'DELETE'].includes(method) && !/\/(upload|music)$|^\/api\/library$|^\/api\/library\/[\w-]+\/image$/.test(url.pathname);
     const body = needsBody ? await readJson(req) : {};
     return send(res, 200, await fn({ m, body, req, url, ports }));
   }

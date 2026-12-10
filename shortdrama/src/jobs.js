@@ -66,6 +66,7 @@ async function pump() {
 }
 
 async function runJob(job) {
+  if (job.type === 'ref') return runRefJob(job);
   const { projectId, cutId, kind } = job;
   try {
     job.state = 'running';
@@ -77,15 +78,16 @@ async function runJob(job) {
     let out, usedPrompt;
     if (kind === 'image') {
       const refs = cut.refs.map((id) => lib.refs.find((r) => r.id === id)).filter(Boolean);
-      const imgRefs = refs.filter((r) => r.type !== 'voice');
+      const imgRefs = refs.filter((r) => r.type !== 'voice' && r.file);
       usedPrompt = cut.imagePrompt + (imgRefs.length ? `\n\n[레퍼런스 이미지 ${imgRefs.map((r, i) => `${i + 1}=${r.id}(${r.name})`).join(', ')} 의 외형·배경을 일관되게 유지]` : '');
-      out = mock ? await prov.mockImage({ prompt: usedPrompt }) : await prov.openaiImage({ settings: s, prompt: usedPrompt, refFiles: imgRefs.map((r) => r.file) });
+      const sz = pr.aspect === '16:9' ? { ...s, imageSize: '1536x1024' } : s;
+      out = mock ? await prov.mockImage({ prompt: usedPrompt }) : await prov.openaiImage({ settings: sz, prompt: usedPrompt, refFiles: imgRefs.map((r) => r.file).filter(Boolean) });
     } else {
       const imgV = cut.image.versions.find((v) => v.id === cut.image.selected);
       if (!imgV) throw new Error('선택된 이미지가 없습니다');
       usedPrompt = cut.videoPrompt || cut.imagePrompt;
       const dialogue = cut.dialogue ? `\n대사: "${cut.dialogue}"` : '';
-      const args = { settings: s, prompt: usedPrompt + dialogue, imageFile: imgV.file, resolution: job.resolution, duration: clipSeconds(cut.duration), generateAudio: s.generateAudio };
+      const args = { settings: s, prompt: usedPrompt + dialogue, imageFile: imgV.file, resolution: job.resolution, duration: clipSeconds(cut.duration), generateAudio: s.generateAudio, aspect: pr.aspect };
       out = mock ? await prov.mockVideo(args) : await prov.falVideo(args);
     }
     const rel = await store.writeAsset(`projects/${projectId}/${kind}`, out.ext, out.buf);
@@ -107,8 +109,48 @@ async function runJob(job) {
   }
 }
 
+// ---- 인물·배경 카드 이미지 생성 (결과는 '확인 필요' 후보로 두고, 사용자가 '이 이미지 사용'을 눌러야 확정) ----
+export async function planRefs(ids) {
+  const [lib, s] = await Promise.all([store.getLibrary(), store.getSettings()]);
+  const items = [], skipped = [];
+  for (const id of ids || []) {
+    const r = lib.refs.find((x) => x.id === id);
+    if (!r || r.type === 'voice') skipped.push({ refId: id, reason: '생성 불가 유형' });
+    else if (!r.prompt?.trim()) skipped.push({ refId: id, reason: '이미지 프롬프트 없음' });
+    else if (['queued', 'running'].includes(r.status)) skipped.push({ refId: id, reason: '이미 진행 중' });
+    else items.push({ refId: id, cost: s.prices.image });
+  }
+  return { items, skipped, concurrency: s.concurrency, provider: s.provider, estimatedCost: Number(items.reduce((a, i) => a + i.cost, 0).toFixed(3)) };
+}
+export async function enqueueRefs(ids) {
+  const pl = await planRefs(ids);
+  const go = pl.items.map((i) => i.refId);
+  await store.updateLibrary((l) => { for (const r of l.refs) if (go.includes(r.id)) { r.status = 'queued'; r.error = ''; } });
+  for (const refId of go) { const job = { id: store.uid('j_'), type: 'ref', refId, state: 'queued' }; live.set(job.id, job); queue.push(job); }
+  pump();
+  return pl;
+}
+async function runRefJob(job) {
+  const setStatus = (fn) => store.updateLibrary((l) => { const r = l.refs.find((x) => x.id === job.refId); if (r) fn(r); });
+  try {
+    job.state = 'running';
+    await setStatus((r) => { r.status = 'running'; });
+    const [lib, s] = await Promise.all([store.getLibrary(), store.getSettings()]);
+    const ref = lib.refs.find((x) => x.id === job.refId);
+    if (!ref) throw new Error('카드가 삭제되었습니다');
+    const out = s.provider === 'mock' ? await prov.mockImage({ prompt: ref.prompt }) : await prov.openaiImage({ settings: s, prompt: ref.prompt, refFiles: [] });
+    const rel = await store.writeAsset('library', out.ext, out.buf);
+    await setStatus((r) => { r.pendingFile = rel; r.status = 'done'; r.error = ''; });
+    job.state = 'done';
+  } catch (e) {
+    job.state = 'failed'; job.error = e.message;
+    await setStatus((r) => { r.status = 'failed'; r.error = e.message.slice(0, 500); }).catch(() => {});
+  }
+}
+
 // 서버 재시작 시 중단된 상태 정리
 export async function recover() {
+  await store.updateLibrary((l) => { for (const r of l.refs) if (['queued', 'running'].includes(r.status)) { r.status = 'failed'; r.error = '서버 재시작으로 중단됨'; } });
   for (const { id } of await store.listProjects()) {
     await store.updateProject(id, (pr) => {
       for (const c of pr.cuts) for (const k of ['image', 'video']) if (['queued', 'running'].includes(c.status[k])) { c.status[k] = 'failed'; c.status.error[k] = '서버 재시작으로 중단됨'; }

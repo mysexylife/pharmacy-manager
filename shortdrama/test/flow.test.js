@@ -19,7 +19,7 @@ const api = async (method, url, body, base = M) => {
   return j;
 };
 const mcp = (base, p, method, params, id = 1) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
-const tool = async (name, args) => { const r = await (await mcp(C, `/mcp/${token}`, 'tools/call', { name, arguments: args })).json(); return r.result; };
+const tool = async (name, args) => { token = (await api('GET', '/api/connector')).remotePathTemplate.split('/')[2]; const r = await (await mcp(C, `/mcp/${token}`, 'tools/call', { name, arguments: args })).json(); return r.result; };
 async function waitIdle(pid, kind, ms = 20000) {
   const t = Date.now();
   while (Date.now() - t < ms) {
@@ -167,4 +167,46 @@ test('영상이 없는 컷은 정지 이미지로 대체되고 경고가 남는�
   await waitIdle(projectId, 'image');
   const e = await api('POST', `/api/projects/${projectId}/export`, { quality: 'draft' });
   assert.equal(e.cuts, 1); assert.equal(e.warnings.length, 2);
+});
+
+test('Claude 생성 요청은 승인 전에는 비용이 발생하지 않고, 승인하면 실행된다', async () => {
+  const { projectId } = await api('POST', '/api/import', { json: shots(3) });
+  const p = await api('GET', `/api/projects/${projectId}`);
+  const r = JSON.parse((await tool('request_generation', { projectId, kind: 'image', cuts: ['S1', p.cuts[1].id], note: '초안' })).content[0].text);
+  await new Promise((x) => setTimeout(x, 300));
+  let q = await api('GET', `/api/projects/${projectId}`);
+  assert.ok(q.cuts.every((c) => c.status.image === 'idle' && c.image.versions.length === 0), '승인 전 생성 금지');
+  const inbox = await api('GET', '/api/inbox');
+  assert.ok(inbox.find((i) => i.id === r.requestId).plan.estimatedCost > 0);
+  assert.equal((await tool('request_generation', { projectId, kind: 'video', cuts: ['nope'] })).isError, true);
+  await api('POST', `/api/inbox/${r.requestId}/apply`, {});
+  q = await waitIdle(projectId, 'image');
+  assert.deepEqual(q.cuts.map((c) => c.status.image), ['done', 'done', 'idle']);
+  // 영상 요청: 이미지가 없는 3번째 컷만 있으면 승인 시 거절(과금 없음)
+  const r2 = JSON.parse((await tool('request_generation', { projectId, kind: 'video', cuts: [q.cuts[2].id] })).content[0].text);
+  await assert.rejects(api('POST', `/api/inbox/${r2.requestId}/apply`, {}), /실행할 수 있는 컷이 없습니다/);
+});
+
+test('references 등록 → 이미지 없는 카드 → 생성 결과는 확인 필요 후보 → 사용 확정', async () => {
+  const r = JSON.parse((await tool('submit_project', { title: '카드 시험', aspect: '16:9', references: [{ id: 'c9', type: 'character', name: '시험 인물', prompt: 'sheet' }, { id: 'B9', type: 'background', name: '로비', prompt: 'lobby' }], cuts: [{ imagePrompt: 'x', refs: ['C9'] }] })).content[0].text);
+  const res = await api('POST', `/api/inbox/${r.requestId}/apply`, {});
+  assert.equal((await api('GET', `/api/projects/${res.projectId}`)).aspect, '16:9');
+  let l = (await api('GET', '/api/state')).library.refs.find((x) => x.id === 'C9');
+  assert.equal(l.file, null);
+  await assert.rejects(api('POST', '/api/library/generate', { ids: ['C9'] }), /confirm/);
+  const pl = await api('POST', '/api/library/generate/plan', { ids: ['C9', 'B9', 'ZZ'] });
+  assert.equal(pl.items.length, 2); assert.equal(pl.skipped.length, 1);
+  await api('POST', '/api/library/generate', { ids: ['C9', 'B9'], confirm: true });
+  for (let i = 0; i < 100; i++) { l = (await api('GET', '/api/state')).library.refs.find((x) => x.id === 'C9'); if (l.status === 'done') break; await new Promise((x) => setTimeout(x, 100)); }
+  assert.ok(l.pendingFile && !l.file, '생성 결과는 후보로만 존재');
+  await api('POST', '/api/library/C9/use', {});
+  l = (await api('GET', '/api/state')).library.refs.find((x) => x.id === 'C9');
+  assert.ok(l.file && !l.pendingFile);
+  // 롱폼 내보내기는 가로 출력
+  const p = await api('GET', `/api/projects/${res.projectId}`);
+  await api('POST', `/api/projects/${res.projectId}/generate`, { cutIds: [p.cuts[0].id], kind: 'image', confirm: true });
+  await waitIdle(res.projectId, 'image');
+  const e = await api('POST', `/api/projects/${res.projectId}/export`, { quality: 'draft' });
+  const v = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'json', path.join(process.env.SHORTDRAMA_DATA, e.file)]).toString()).streams[0];
+  assert.deepEqual([v.width, v.height], [960, 540]);
 });

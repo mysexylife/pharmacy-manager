@@ -1,5 +1,6 @@
 // Claude가 보낸 요청(프로젝트 전달·순서/길이 변경·프롬프트 수정)을 검증·보관·적용한다.
 import * as store from './store.js';
+import * as jobs from './jobs.js';
 import { httpError, makeCut, clampNum, normRefs } from './store.js';
 
 const pick = (o, ...keys) => { for (const k of keys) if (o?.[k] != null) return o[k]; return undefined; };
@@ -21,11 +22,21 @@ export function normalizeImport(raw) {
       refs: normRefs(pick(c, 'refs', 'references', 'refIds', 'ref_ids', '레퍼런스')),
     };
   });
-  return { title: raw.title || raw['제목'] || '', plot: raw.plot || raw['플롯'] || '', script: raw.script || raw['대본'] || '', cuts };
+  const references = (Array.isArray(raw.references) ? raw.references : []).map((r, i) => {
+    if (!r || typeof r !== 'object') throw httpError(400, `references[${i}] 오류`);
+    const type = ['character', 'background', 'prop'].includes(r.type) ? r.type : null;
+    if (!type) throw httpError(400, `references[${i}].type 은 character|background|prop`);
+    const id = String(r.id || '').trim().toUpperCase();
+    if (!/^[A-Z0-9_가-힣-]{1,24}$/.test(id)) throw httpError(400, `references[${i}].id 형식 오류`);
+    return { id, type, name: String(r.name || id), prompt: String(r.prompt || r.imagePrompt || ''), description: String(r.description || '') };
+  });
+  return { references, aspect: raw.aspect === '16:9' ? '16:9' : '9:16', title: raw.title || raw['제목'] || '', plot: raw.plot || raw['플롯'] || '', script: raw.script || raw['대본'] || '', cuts };
 }
 
 export async function applyImport(payload, projectId) {
   const n = normalizeImport(payload);
+  if (n.references.length) // 이미지 없는 카드로 등록 (이미 있는 ID는 건드리지 않음)
+    await store.updateLibrary((l) => { for (const r of n.references) if (!l.refs.some((x) => x.id === r.id)) l.refs.push({ ...r, file: null, pendingFile: null, status: 'idle', error: '' }); });
   if (projectId) {
     return store.updateProject(projectId, (pr) => {
       pr.cuts.push(...n.cuts.map((c, i) => makeCut(c, pr.cuts.length + i)));
@@ -33,7 +44,7 @@ export async function applyImport(payload, projectId) {
       if (n.script) pr.script = n.script;
     });
   }
-  return store.createProject({ title: n.title || '새 프로젝트', plot: n.plot, script: n.script, cuts: n.cuts });
+  return store.createProject({ title: n.title || '새 프로젝트', plot: n.plot, script: n.script, cuts: n.cuts, aspect: n.aspect });
 }
 
 const findCut = (pr, key) => pr.cuts.find((c) => c.id === key) || pr.cuts.find((c) => c.label === String(key));
@@ -87,6 +98,13 @@ export async function addProposal(type, payload, note = '') {
     stored = type === 'reorder'
       ? { projectId: pr.id, ...planReorder(pr, payload) }
       : { projectId: pr.id, edits: planEdits(pr, payload.edits) };
+  } else if (type === 'generate') {
+    const pr = await store.getProject(payload.projectId);
+    if (!pr) throw httpError(404, '프로젝트 없음');
+    if (!['image', 'video'].includes(payload.kind)) throw httpError(400, 'kind 는 image|video');
+    const ids = (payload.cuts || []).map((k) => { const c = findCut(pr, k); if (!c) throw httpError(400, `알 수 없는 컷: ${k}`); return c.id; });
+    if (!ids.length) throw httpError(400, 'cuts 가 비어 있습니다');
+    stored = { projectId: pr.id, kind: payload.kind, resolution: ['480p', '720p', '1080p'].includes(payload.resolution) ? payload.resolution : '480p', cutIds: [...new Set(ids)] };
   } else throw httpError(400, '알 수 없는 요청 유형');
   const item = { id: store.uid('r_'), type, note: String(note || '').slice(0, 2000), payload: stored, status: 'pending', createdAt: new Date().toISOString() };
   await store.updateInbox((ib) => { ib.items.unshift(item); ib.items = ib.items.slice(0, 200); });
@@ -112,6 +130,12 @@ export async function applyProposal(id) {
       for (const [cid, d] of Object.entries(plan.durations)) byId.get(cid).duration = d;
     });
     result = { projectId };
+  } else if (item.type === 'generate') {
+    // 사용자의 '승인'이 곧 유료 생성 확인이다
+    const { projectId, cutIds, kind, resolution } = item.payload;
+    const pl = await jobs.enqueue(projectId, { cutIds, kind, resolution });
+    if (!pl.items.length) throw httpError(409, '실행할 수 있는 컷이 없습니다: ' + pl.skipped.map((s) => s.reason).join(', '));
+    result = { projectId, started: pl.items.length };
   } else {
     const { projectId, edits } = item.payload;
     await store.updateProject(projectId, (pr) => {

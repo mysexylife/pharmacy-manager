@@ -128,8 +128,8 @@ export async function listProjects() {
 export const getProject = (id) => readJson(p('projects', safeId(id), 'project.json'), null);
 const safeId = (id) => { if (!/^[\w-]+$/.test(String(id))) throw httpError(400, '잘못된 ID'); return id; };
 
-export async function createProject({ title = '새 프로젝트', plot = '', script = '', cuts = [] } = {}) {
-  const pr = { id: uid('p_'), title: str(title) || '새 프로젝트', plot: str(plot), script: str(script), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), cuts: cuts.map(makeCut), music: null, musicVolume: 0.25, origVolume: 1, exports: [] };
+export async function createProject({ title = '새 프로젝트', plot = '', script = '', cuts = [], aspect = '9:16' } = {}) {
+  const pr = { id: uid('p_'), aspect: aspect === '16:9' ? '16:9' : '9:16', title: str(title) || '새 프로젝트', plot: str(plot), script: str(script), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), cuts: cuts.map(makeCut), music: null, musicVolume: 0.25, origVolume: 1, exports: [] };
   await writeJson(p('projects', pr.id, 'project.json'), pr);
   bus.emit('change', { scope: 'project', id: pr.id });
   return pr;

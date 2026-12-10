@@ -12,14 +12,16 @@
   <select id="projectSel"></select>
   <button id="newProject">＋ 새 프로젝트</button>
   <nav id="tabs">
-    <button data-tab="work" class="on">작업</button>
-    <button data-tab="library">레퍼런스</button>
+    <button data-tab="home" class="on">홈</button>
+    <button data-tab="work">컷별 제작</button>
+    <button data-tab="library">인물·배경</button>
     <button data-tab="inbox">Claude 요청 <span id="inboxBadge" class="badge" hidden></span></button>
     <button data-tab="export">내보내기</button>
     <button data-tab="settings">설정·연결</button>
   </nav>
 </header>
 <main id="view"></main>
+<footer id="status"></footer>
 <div id="modal" hidden></div>
 <div id="toast" hidden></div>
 <script src="/app.js" type="module"></script>

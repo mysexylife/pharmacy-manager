@@ -47,13 +47,13 @@ export async function openaiImage({ settings, prompt, refFiles }) {
 
 // ---- fal.ai Seedance 이미지→영상 (큐 API) ----
 // 주의: 이 세션에서는 fal.ai에 접근할 수 없어 필드명·허용값을 공식 문서로 확인하지 못했다. 실제 키로 1회 검증 필요.
-export async function falVideo({ settings, prompt, imageFile, resolution, duration, generateAudio }) {
+export async function falVideo({ settings, prompt, imageFile, resolution, duration, generateAudio, aspect = '9:16' }) {
   if (!settings.falKey) throw httpError(400, 'fal.ai API 키가 없습니다 (설정 탭)');
   const dataUri = `data:${mime(imageFile)};base64,${(await fs.readFile(absPath(imageFile))).toString('base64')}`;
   const headers = { Authorization: `Key ${settings.falKey}`, 'Content-Type': 'application/json' };
   const sub = await jsonOrThrow(await fetch(`https://queue.fal.run/${settings.videoEndpoint}`, {
     method: 'POST', headers,
-    body: JSON.stringify({ prompt, image_url: dataUri, aspect_ratio: '9:16', resolution, duration: String(duration), generate_audio: !!generateAudio }),
+    body: JSON.stringify({ prompt, image_url: dataUri, aspect_ratio: aspect, resolution, duration: String(duration), generate_audio: !!generateAudio }),
   }), 'fal 제출');
   const deadline = Date.now() + 15 * 60_000;
   while (Date.now() < deadline) {

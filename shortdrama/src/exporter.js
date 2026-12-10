@@ -20,8 +20,10 @@ async function hasAudio(file) {
 export async function exportProject(projectId, { quality = 'draft' } = {}) {
   const pr = await store.getProject(projectId);
   if (!pr) throw store.httpError(404, '프로젝트 없음');
-  const q = PRESETS[quality];
-  if (!q) throw store.httpError(400, '알 수 없는 해상도');
+  const base = PRESETS[quality];
+  if (!base) throw store.httpError(400, '알 수 없는 해상도');
+  const land = pr.aspect === '16:9'; // 롱폼은 가로로 뒤집어 출력
+  const q = { ...base, w: land ? base.h : base.w, h: land ? base.w : base.h };
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'sd-exp-'));
   const warnings = [];
   const segs = [];
@@ -61,7 +63,7 @@ export async function exportProject(projectId, { quality = 'draft' } = {}) {
     } else {
       await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', outAbs]);
     }
-    const entry = { id: store.uid('x_'), file: rel, quality, label: q.label, seconds: total, cuts: segs.length, warnings, createdAt: new Date().toISOString() };
+    const entry = { id: store.uid('x_'), file: rel, quality, label: q.label + (land ? ' (가로)' : ''), seconds: total, cuts: segs.length, warnings, createdAt: new Date().toISOString() };
     await store.updateProject(projectId, (p) => { p.exports.unshift(entry); p.exports = p.exports.slice(0, 30); });
     return entry;
   } finally {
