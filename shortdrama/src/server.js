@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as store from './store.js';
 import { httpError } from './store.js';
 import * as jobs from './jobs.js';
@@ -307,7 +308,8 @@ export function createApp({ host = '127.0.0.1', password = '' } = {}) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Windows 경로(C:\\...)도 처리하도록 pathToFileURL 로 비교
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const mainPort = Number(process.env.PORT || 4800), connPort = Number(process.env.CONNECTOR_PORT || mainPort + 1);
   await jobs.recover();
   const host = process.env.HOST || '127.0.0.1', password = process.env.APP_PASSWORD || '';
