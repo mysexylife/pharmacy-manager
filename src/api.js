@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { buildPlan, summarize, commit as commitImport } from './import.js';
 import { audit, tx, getSetting, setSetting, DEFAULT_SETTINGS } from './db.js';
+import { backupStatus } from './backup.js';
 import {
   hashPassword, verifyPassword, createSession, destroySession, destroyOtherSessions,
 } from './auth.js';
@@ -217,6 +218,17 @@ export function buildRoutes(db, ctx = {}) {
             FROM credits t WHERE t.deleted_at IS NOT NULL`,
     },
   };
+
+  function backupDownload(action) {
+    const tmp = join(tmpdir(), `pharmacy-backup-${randomUUID()}.db`);
+    try {
+      db.exec(`VACUUM INTO '${tmp}'`);
+      audit(db, action);
+      return { raw: readFileSync(tmp), contentType: 'application/octet-stream', filename: `pharmacy-backup-${todayKST()}.db` };
+    } finally {
+      try { unlinkSync(tmp); } catch { /* 이미 없으면 그만 */ }
+    }
+  }
 
   function softDelete(table, rowId) {
     const stamp = now();
@@ -1008,15 +1020,23 @@ export function buildRoutes(db, ctx = {}) {
     },
     {
       method: 'GET', path: '/api/backup', access: 'user',
+      handler: () => backupDownload('backup'),
+    },
+    {
+      // GitHub Actions 같은 외부 자동 백업이 받아 가는 주소. 로그인 대신 BACKUP_TOKEN(서버 비밀값)으로만 열린다.
+      method: 'GET', path: '/api/backup/export', access: 'token',
+      handler: () => backupDownload('backup.export'),
+    },
+    {
+      // 설정 화면에 보여 줄 백업 현황: 서버 안 자동 백업(최근 날짜·개수)과 마지막으로 외부에서 받아 간 시각
+      method: 'GET', path: '/api/backup/status', access: 'user',
       handler: () => {
-        const tmp = join(tmpdir(), `pharmacy-backup-${randomUUID()}.db`);
-        try {
-          db.exec(`VACUUM INTO '${tmp}'`);
-          audit(db, 'backup');
-          return { raw: readFileSync(tmp), contentType: 'application/octet-stream', filename: `pharmacy-backup-${todayKST()}.db` };
-        } finally {
-          try { unlinkSync(tmp); } catch { /* 이미 없으면 그만 */ }
-        }
+        const last = q("SELECT at FROM audit_log WHERE action = 'backup.export' ORDER BY id DESC LIMIT 1").get();
+        return { body: {
+          auto: ctx.backupDir ? backupStatus(ctx.backupDir) : null,
+          externalEnabled: Boolean(ctx.backupExternal),
+          lastExport: last ? `${last.at.replace(' ', 'T')}Z` : null,
+        } };
       },
     },
     {

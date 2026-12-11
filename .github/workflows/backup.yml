@@ -1,0 +1,61 @@
+# 매일 새벽 3시(한국 시간)에 서버에서 DB 백업을 받아 비밀번호로 암호화한 뒤 GitHub에 보관한다.
+# - 보관 장소: 이 실행(Actions 탭)의 "Artifacts". 90일 뒤 자동으로 지워진다.
+# - 환자 정보가 들어 있어 반드시 암호화해서 올린다. 암호화하기 전의 파일은 어디에도 올라가지 않는다.
+# - 서버에 연결하지 못하거나 파일이 이상하면 실행이 실패하고, GitHub가 메일로 알려 준다.
+# 필요한 설정(Settings > Secrets and variables > Actions): BACKUP_TOKEN, BACKUP_PASSPHRASE (docs/BACKUP.md)
+# 주의: 정해진 시각에 실행되는 워크플로는 저장소의 "기본 브랜치"에 있는 파일만 쓴다.
+name: Encrypted Backup
+
+on:
+  schedule:
+    - cron: '0 18 * * *' # UTC 18:00 = 한국 시간 03:00
+  workflow_dispatch:
+
+concurrency:
+  group: encrypted-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_URL: https://vnfmsdirrnr-1102.fly.dev
+    steps:
+      - name: 서버에서 백업 받기
+        env:
+          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+        run: |
+          test -n "$BACKUP_TOKEN" || { echo "::error::BACKUP_TOKEN 비밀값이 등록되지 않았습니다 (docs/BACKUP.md)"; exit 1; }
+          # 잠든 서버가 깨어나는 동안 기다리며 여러 번 시도한다
+          curl --fail --silent --show-error --location \
+            --retry 6 --retry-delay 20 --retry-all-errors --max-time 120 \
+            -H "Authorization: Bearer ${BACKUP_TOKEN}" \
+            -o backup.db "${APP_URL}/api/backup/export"
+
+      - name: 받은 파일이 정상인지 확인
+        run: |
+          test "$(head -c 15 backup.db)" = "SQLite format 3" || { echo "::error::받은 파일이 DB 파일이 아닙니다"; exit 1; }
+          python3 -c "import sqlite3,sys; r=sqlite3.connect('backup.db').execute('PRAGMA integrity_check').fetchone()[0]; sys.exit(0 if r=='ok' else 1)" || { echo "::error::DB 검사에 실패했습니다"; exit 1; }
+          echo "백업 크기: $(stat -c %s backup.db) bytes"
+
+      - name: 암호화 (이후 원본은 지움)
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          test -n "$BACKUP_PASSPHRASE" || { echo "::error::BACKUP_PASSPHRASE 비밀값이 등록되지 않았습니다 (docs/BACKUP.md)"; exit 1; }
+          name="pharmacy-$(TZ=Asia/Seoul date +%F).db.enc"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -in backup.db -out "$name"
+          rm -f backup.db
+          echo "BACKUP_FILE=$name" >> "$GITHUB_ENV"
+
+      - name: GitHub에 보관 (90일)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 90
+          if-no-files-found: error

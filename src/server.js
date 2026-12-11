@@ -1,10 +1,12 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, dirname } from 'node:path';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { userFromToken } from './auth.js';
 import { buildRoutes, HttpError } from './api.js';
+import { dailyBackup } from './backup.js';
 
 const PUBLIC_DIR = resolve(fileURLToPath(new URL('../public', import.meta.url)));
 const MIME = {
@@ -68,8 +70,13 @@ function sendJson(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-export function createApp(db, { secureCookie = false, trustProxy = false } = {}) {
-  const ctx = {};
+// backupDir: 서버 안 자동 백업을 둘 폴더(없으면 자동 백업을 하지 않는다)
+// backupToken: 외부 자동 백업(GitHub Actions)이 /api/backup/export 를 받아 갈 때 쓰는 비밀값 (32자 이상. 없으면 그 주소는 닫혀 있다)
+export function createApp(db, { secureCookie = false, trustProxy = false, backupDir = null, backupToken = null } = {}) {
+  const ctx = { backupDir };
+  const externalToken = backupToken && backupToken.length >= 32 ? backupToken : null;
+  if (backupToken && !externalToken) console.warn('BACKUP_TOKEN이 너무 짧아(32자 미만) 외부 백업 주소를 열지 않습니다.');
+  ctx.backupExternal = Boolean(externalToken);
   const routes = compile(buildRoutes(db, ctx));
   const attempts = new Map(); // 로그인 시도 제한: 같은 곳에서 같은 아이디로 10분에 8회
 
@@ -93,12 +100,24 @@ export function createApp(db, { secureCookie = false, trustProxy = false } = {})
   async function handleApi(req, res, url) {
     const route = routes.find((r) => r.method === req.method && r.regex.test(url.pathname));
     if (!route) throw new HttpError(404, '찾을 수 없습니다');
+    const ip = clientIp(req);
     const token = parseCookies(req.headers.cookie).sid;
-    const user = userFromToken(db, token);
-    if (route.access !== 'public' && !user) throw new HttpError(401, '로그인이 필요합니다');
+    let user = null;
+    if (route.access === 'token') {
+      // 로그인 대신 서버 비밀값(BACKUP_TOKEN)으로 여는 주소. 비밀값이 없으면 아예 없는 주소처럼 닫아 둔다.
+      if (!externalToken) throw new HttpError(404, '찾을 수 없습니다');
+      const given = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+      const same = timingSafeEqual(createHash('sha256').update(given).digest(), createHash('sha256').update(externalToken).digest());
+      if (!same) {
+        rateLimit('backup-token'); // 틀린 시도는 같은 곳에서 10분에 8회까지만
+        throw new HttpError(401, '인증이 필요합니다');
+      }
+    } else {
+      user = userFromToken(db, token);
+      if (route.access !== 'public' && !user) throw new HttpError(401, '로그인이 필요합니다');
+    }
 
     const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJson(req, route.bodyLimit) : {};
-    const ip = clientIp(req);
     const result = route.handler({
       user, token, body,
       params: url.pathname.match(route.regex).groups ?? {},
@@ -156,6 +175,18 @@ export function createApp(db, { secureCookie = false, trustProxy = false } = {})
   const timer = setInterval(() => ctx.purgeTrash(), 24 * 3600 * 1000);
   timer.unref();
   server.on('close', () => clearInterval(timer));
+
+  // 서버 안 자동 백업: 시작할 때 한 번, 그 뒤 한 시간마다 "오늘 백업이 있는지" 확인해 없으면 만든다.
+  // (잠들어 있던 서버가 깨어나면 곧바로 오늘 치를 만든다)
+  if (backupDir) {
+    const runBackup = () => {
+      try { dailyBackup(db, backupDir); } catch (e) { console.error('자동 백업 실패:', e.message); }
+    };
+    runBackup();
+    const backupTimer = setInterval(runBackup, 3600 * 1000);
+    backupTimer.unref();
+    server.on('close', () => clearInterval(backupTimer));
+  }
   return server;
 }
 
@@ -167,6 +198,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   createApp(db, {
     secureCookie: process.env.SECURE_COOKIE === '1',
     trustProxy: process.env.TRUST_PROXY === '1',
+    backupDir: process.env.BACKUP_DIR ?? join(dirname(process.env.DB_PATH ?? 'data/pharmacy.db'), 'backups'),
+    backupToken: process.env.BACKUP_TOKEN ?? null,
   }).listen(port, host, () => {
     console.log(`푸른약국: http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
   });

@@ -27,6 +27,27 @@ export function settingsView() {
           }) }, '되살리기')))))));
   });
 
+  // 백업 현황: 서버 안 자동 백업(최근 날짜·개수)과, GitHub 같은 외부 자동 백업이 마지막으로 받아 간 시각
+  const backupBox = h('div', { class: 'backupstatus' });
+  const dateTime = (iso) => {
+    const kst = new Date(new Date(iso).getTime() + 9 * 3600 * 1000).toISOString();
+    return `${formatDate(kst.slice(0, 10))} ${kst.slice(11, 16)}`;
+  };
+  const loadBackup = guard(err, async () => {
+    const b = await api('GET', '/api/backup/status');
+    const days = b.lastExport ? Math.floor((Date.now() - new Date(b.lastExport).getTime()) / 86400000) : null;
+    backupBox.replaceChildren(
+      h('ul', { class: 'notes' },
+        h('li', {}, b.auto
+          ? `서버 자동 백업: 매일 만들어 최근 ${b.auto.keep}개를 보관해요 (지금 ${b.auto.count}개${b.auto.latest ? `, 마지막 ${formatDate(b.auto.latest)}` : ''})`
+          : '서버 자동 백업: 꺼져 있어요'),
+        h('li', {}, !b.externalEnabled
+          ? 'GitHub 자동 보관: 아직 연결되지 않았어요 (docs/BACKUP.md 참고)'
+          : b.lastExport
+            ? `GitHub 자동 보관: 마지막으로 받아 간 때 ${dateTime(b.lastExport)}${days >= 2 ? ` — ${days}일째 받아 가지 않았어요. GitHub의 Actions 탭을 확인하세요` : ''}`
+            : 'GitHub 자동 보관: 연결됨, 아직 받아 간 적은 없어요')));
+  });
+
   const loadSettings = guard(err, async () => {
     const s = await api('GET', '/api/settings');
     settingsForm.replaceChildren(
@@ -42,6 +63,7 @@ export function settingsView() {
 
   loadTrash();
   loadSettings();
+  loadBackup();
   return h('div', {}, pageHead('설정'), err,
     h('div', { class: 'card' }, h('h2', {}, '화면 모드'),
       h('p', { class: 'muted' }, '이 기기에서만 적용됩니다. 기본은 밝은 화면입니다.'),
@@ -52,6 +74,7 @@ export function settingsView() {
     h('div', { class: 'card' }, h('h2', {}, '기준값'), settingsForm),
     h('div', { class: 'card' }, h('h2', {}, '백업과 엑셀 내보내기'),
       h('p', { class: 'muted' }, '백업 파일에는 모든 장부와 환자 정보가 들어 있습니다. 안전한 곳에 보관하세요.'),
+      backupBox,
       h('div', { class: 'row' },
         h('a', { class: 'btn', href: '/api/backup' }, '백업 파일 받기'),
         h('a', { class: 'btn ghost', href: '/api/export/vendors.csv' }, '제약회사 장부(엑셀)'),
