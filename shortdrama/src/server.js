@@ -45,6 +45,17 @@ function serveFile(req, res, abs) {
   fs.createReadStream(abs).pipe(res);
 }
 
+// ---- 선택적 비밀번호 로그인 (APP_PASSWORD 설정 시) ----
+const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+export function assertSafeBind(host, password) {
+  const local = ['127.0.0.1', 'localhost', '::1'].includes(host);
+  if (!local && !password) throw new Error('localhost 밖으로 열려면 APP_PASSWORD(8자 이상)를 설정해야 합니다');
+  if (password && password.length < 8) throw new Error('APP_PASSWORD 는 8자 이상이어야 합니다');
+}
+const LOGIN_HTML = (msg = '') => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>로그인</title>
+<body style="background:#14161a;color:#e8eaee;font:15px system-ui;display:flex;min-height:100vh;align-items:center;justify-content:center"><form method="post" action="/login" style="background:#1d2026;padding:28px;border-radius:12px;width:300px">
+<h3 style="margin-top:0">🎬 Shortdrama</h3>${msg ? `<p style="color:#ff6b6b">${msg}</p>` : ''}<input type="password" name="password" autofocus placeholder="비밀번호" style="width:100%;padding:10px;margin-bottom:10px;background:#252932;color:#fff;border:1px solid #333844;border-radius:6px"><button style="width:100%;padding:10px;background:#7c8cff;color:#fff;border:0;border-radius:6px">로그인</button></form>`;
+
 const sse = new Set();
 store.bus.on('change', (e) => { for (const r of sse) r.write(`data: ${JSON.stringify(e)}\n\n`); });
 
@@ -209,17 +220,41 @@ async function handleApi(req, res, ports) {
   throw httpError(404, 'API 없음');
 }
 
-export function createApp({ host = '127.0.0.1' } = {}) {
+export function createApp({ host = '127.0.0.1', password = '' } = {}) {
   const ports = { main: 0, connector: 0 };
+  const sessions = new Map(); // 토큰 -> 만료 시각 (메모리, 재시작하면 다시 로그인)
+  const loginFails = new Map();
+  const cookieOf = (req) => /(?:^|;\s*)sd_session=([0-9a-f]{64})/.exec(req.headers.cookie || '')?.[1];
+  const loggedIn = (req) => { const t = cookieOf(req); const exp = t && sessions.get(t); if (exp && exp > Date.now()) return true; if (t) sessions.delete(t); return false; };
 
   const main = http.createServer(async (req, res) => {
     try {
       // DNS 리바인딩/교차 출처 방어: localhost 호스트만, 다른 Origin의 쓰기 요청 차단
       const hostname = (req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
-      if (!['localhost', '127.0.0.1', '::1'].includes(hostname)) return send(res, 403, { error: 'localhost에서만 접근할 수 있습니다' });
+      if (!password && !['localhost', '127.0.0.1', '::1'].includes(hostname)) return send(res, 403, { error: 'localhost에서만 접근할 수 있습니다' });
       const origin = req.headers.origin;
       if (origin && req.method !== 'GET' && new URL(origin).host !== req.headers.host) return send(res, 403, { error: '허용되지 않은 출처' });
       const url = new URL(req.url, 'http://x');
+      if (password) {
+        if (url.pathname === '/login' && req.method === 'POST') {
+          const ip = req.socket.remoteAddress, now = Date.now(), f = loginFails.get(ip);
+          if (f && f.n >= 5 && now - f.t < 60_000) return res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8' }).end(LOGIN_HTML('시도가 너무 많습니다. 1분 뒤 다시 시도하세요.'));
+          const given = new URLSearchParams((await readBody(req, 4096)).toString()).get('password') || '';
+          if (!tokenOk(given, password)) {
+            loginFails.set(ip, { n: (f && now - f.t < 60_000 ? f.n : 0) + 1, t: now });
+            return res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' }).end(LOGIN_HTML('비밀번호가 맞지 않습니다'));
+          }
+          loginFails.delete(ip);
+          const tok = crypto.randomBytes(32).toString('hex'); sessions.set(tok, now + 7 * 864e5);
+          const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+          return res.writeHead(303, { Location: '/', 'Set-Cookie': `sd_session=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}` }).end();
+        }
+        if (url.pathname === '/login') return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(LOGIN_HTML());
+        if (url.pathname === '/logout') { sessions.delete(cookieOf(req)); return res.writeHead(303, { Location: '/login', 'Set-Cookie': 'sd_session=; Max-Age=0; Path=/' }).end(); }
+        if (!loggedIn(req)) return url.pathname.startsWith('/api/') || url.pathname.startsWith('/files/') ? send(res, 401, { error: '로그인이 필요합니다' }) : res.writeHead(303, { Location: '/login' }).end();
+        // 원격 접속 모드에서는 인증 없는 로컬 MCP 경로를 이 컴퓨터 밖에 열지 않는다 (원격 Claude는 커넥터 포트 사용)
+        if (url.pathname === '/mcp' && !LOOPBACK.includes(req.socket.remoteAddress)) return send(res, 404, {});
+      }
       if (url.pathname === '/mcp') return await handleMcpHttp(req, res, req.method === 'POST' ? await readJson(req) : null);
       if (url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }).write(': ok\n\n');
@@ -264,7 +299,7 @@ export function createApp({ host = '127.0.0.1' } = {}) {
   return {
     ports, main, connector,
     async listen(mainPort = 0, connPort = 0) {
-      await Promise.all([[main, mainPort], [connector, connPort]].map(([s, p]) => new Promise((r, j) => { s.once('error', j); s.listen(p, host, r); })));
+      await Promise.all([[main, mainPort, host], [connector, connPort, process.env.CONNECTOR_HOST || '127.0.0.1']].map(([s, p, h]) => new Promise((r, j) => { s.once('error', j); s.listen(p, h, r); })));
       ports.main = main.address().port; ports.connector = connector.address().port;
       return ports;
     },
@@ -275,9 +310,11 @@ export function createApp({ host = '127.0.0.1' } = {}) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const mainPort = Number(process.env.PORT || 4800), connPort = Number(process.env.CONNECTOR_PORT || mainPort + 1);
   await jobs.recover();
-  const app = createApp({ host: process.env.HOST || '127.0.0.1' });
+  const host = process.env.HOST || '127.0.0.1', password = process.env.APP_PASSWORD || '';
+  assertSafeBind(host, password);
+  const app = createApp({ host, password });
   await app.listen(mainPort, connPort);
-  console.log(`shortdrama 앱:    http://localhost:${app.ports.main}`);
+  console.log(`shortdrama 앱:    http://localhost:${app.ports.main}${password ? '  (비밀번호 로그인 켜짐)' : ''}`);
   console.log(`Claude Code MCP: http://127.0.0.1:${app.ports.main}/mcp   (이 컴퓨터 전용)`);
   console.log(`원격 커넥터 포트:  http://127.0.0.1:${app.ports.connector}  → 터널로 공개 HTTPS 주소를 연결하세요 (README 참고)`);
 }
