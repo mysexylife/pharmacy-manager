@@ -635,7 +635,7 @@ tr[hidden] { display: none !important; }
 .ledgercard.stack .addbar select { min-height: 42px; font-size: 16px; }
 
 /* 고객 응대: 상태 선택(처리 중이 기본이라 강조)과 종류 드롭다운 */
-.csfilter { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-right: 20px; }
+.csfilter { display: flex; align-items: center; justify-content: flex-start; gap: 22px; flex-wrap: wrap; padding-right: 20px; }
 .csfilter .tabstrip { border-bottom: 0; gap: 22px; }
 .cstabs button .cnt { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; }
 .cstabs button[aria-selected="true"] .cnt { background: var(--brand-soft); color: var(--brand); }
