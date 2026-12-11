@@ -561,6 +561,11 @@ test('고객 응대: 부작용·환불·예약·제품 주문 기록, 완료와 
   assert.equal((await ok('GET', '/api/cs')).counts.open, 2);
   await ok('PATCH', `/api/cs/${se}`, { done: true });
 
+  // 전체 보기: 처리 중이 먼저, 완료는 뒤에
+  d = await ok('GET', '/api/cs?status=all');
+  assert.deepEqual(d.items.map((i) => i.done), [0, 1]);
+  assert.equal((await ok('GET', '/api/cs?status=all&category=side_effect')).items.length, 1);
+
   // 제품 주문 부탁도 같은 방식으로 기록한다
   const ord = (await ok('POST', '/api/cs', { date: today, category: 'order', name: '박주문', content: '○○연고 2개', due_date: addDays(today, 3) }, 201)).id;
   d = await ok('GET', '/api/cs?category=order');

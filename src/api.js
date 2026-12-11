@@ -909,17 +909,17 @@ export function buildRoutes(db, ctx = {}) {
 
     // ===== 고객 응대(CS) ======================================================
     {
-      // status: open(처리 중, 기본) | done(완료 내역). category로 종류를 걸러 볼 수 있다.
-      // 건수는 검색·종류와 상관없이 전체 처리 중 기준이다. 처리 중인 건은 약속일이 빠른 순서로 보여 준다.
+      // status: open(처리 중, 기본) | done(완료 내역) | all(전체: 처리 중이 먼저, 그다음 완료). category로 종류를 걸러 볼 수 있다.
+      // 건수는 검색·종류와 상관없이 전체 기준이다. 처리 중인 건은 약속일이 빠른 순서로 보여 준다.
       method: 'GET', path: '/api/cs', access: 'user',
       handler: ({ query }) => {
         const today = todayKST();
-        const done = query.get('status') === 'done' ? 1 : 0;
+        const status = query.get('status');
         const category = query.get('category') || '';
         const search = (query.get('q') || '').trim();
         let rows = q(`SELECT id, date, category, name, phone, content, due_date, done, done_date, result
-          FROM cs_cases WHERE deleted_at IS NULL AND done = ?
-          ORDER BY ${done ? 'done_date DESC, id DESC' : "COALESCE(due_date, '9999-12-31'), date, id"}`).all(done);
+          FROM cs_cases WHERE deleted_at IS NULL ${status === 'all' ? '' : status === 'done' ? 'AND done = 1' : 'AND done = 0'}
+          ORDER BY done, CASE WHEN done = 0 THEN COALESCE(due_date, '9999-12-31') END, CASE WHEN done = 1 THEN done_date END DESC, date, id`).all();
         if (category) rows = rows.filter((r) => r.category === category);
         if (search) rows = rows.filter((r) => r.name.includes(search) || r.content.includes(search) || r.phone.includes(search));
         const open = q('SELECT category, due_date FROM cs_cases WHERE deleted_at IS NULL AND done = 0').all();

@@ -1,5 +1,5 @@
 import {
-  h, api, errorBox, guard, tabs, badge, confirmDelete, formatDate, parseDate, todayKST, toast, telLink, pageHead, searchBox, rowMenu, dateInput,
+  h, api, errorBox, guard, badge, confirmDelete, formatDate, parseDate, todayKST, toast, telLink, pageHead, searchBox, rowMenu, dateInput,
 } from './lib.js';
 import { sheet, cell, revealRow } from './sheet.js';
 import { created, deleted, patched } from './undo.js';
@@ -13,14 +13,15 @@ export const CS_CATEGORIES = [
 ];
 
 // 고객 응대(CS) 현황: 부작용·환불 호소, 제품 주문 부탁, 예약(달력 등)을 한 줄에 한 건씩 적는다.
-// 처리 중인 건은 약속 날짜가 빠른 순서이고 맨 아래 입력 행에 쓴다. 완료한 건은 "완료 내역" 탭에서 따로 본다.
+// 처리 중(기본) · 전체 · 완료 내역을 고르고, 종류는 드롭다운으로 거른다. 처리 중인 건은 약속 날짜가 빠른 순서이고 맨 아래 입력 행에 쓴다.
 export function csView() {
   const err = errorBox();
   const stats = h('div', { class: 'stats' });
   const body = h('div', { class: 'card flush' });
   const tabBox = h('div');
   const list = h('div');
-  let tab = 'open'; // open(처리 중) | late(약속 지남) | 종류 이름 | done(완료 내역)
+  let tab = 'open';   // open(처리 중, 기본) | all(전체) | done(완료 내역)
+  let category = '';  // '' = 모든 종류
   let query = '';
   let counts = { open: 0, late: 0, done: 0 };
   let lastDate = todayKST();
@@ -29,10 +30,9 @@ export function csView() {
   let refs = {};
 
   const load = guard(err, async () => {
-    const isCategory = CS_CATEGORIES.some(([v]) => v === tab);
-    const d = await api('GET', `/api/cs?status=${tab === 'done' ? 'done' : 'open'}&category=${isCategory ? tab : ''}&q=${encodeURIComponent(query.trim())}`);
+    const d = await api('GET', `/api/cs?status=${tab}&category=${category}&q=${encodeURIComponent(query.trim())}`);
     counts = d.counts;
-    const items = tab === 'late' ? d.items.filter((i) => i.late) : d.items;
+    const items = d.items;
     stats.replaceChildren(
       h('div', { class: 'stat' }, h('span', {}, '처리 중'), h('b', {}, `${counts.open}건`)),
       h('div', { class: 'stat' }, h('span', {}, '부작용·환불 처리 중'), h('b', { class: counts.side_effect + counts.refund ? 'neg' : '' }, `${counts.side_effect + counts.refund}건`)),
@@ -45,16 +45,22 @@ export function csView() {
   });
   const act = (fn, message) => guard(err, async (...a) => {
     await fn(...a);
-    if (message) toast(message);
+    const text = typeof message === 'function' ? message(...a) : message;
+    if (text) toast(text);
     await load();
   });
 
+  // 상태 선택(전체 · 처리 중 · 완료 내역)과 종류 드롭다운. 처리 중이 기본이라 눈에 띄게 만든다.
   function drawTabs() {
-    tabBox.replaceChildren(tabs('보기', [
-      ['open', '처리 중', counts.open], ['late', '약속 지남', counts.late],
-      ...CS_CATEGORIES.map(([v, t]) => [v, t, counts[v]]),
-      ['done', '완료 내역', counts.done],
-    ], tab, (v) => { tab = v; load(); }));
+    const states = [['all', '전체', counts.open + counts.done], ['open', '처리 중', counts.open], ['done', '완료 내역', counts.done]];
+    tabBox.replaceChildren(h('div', { class: 'csfilter' },
+      h('div', { class: 'tabstrip cstabs', role: 'tablist', 'aria-label': '보기' }, states.map(([v, t, n]) => h('button', {
+        type: 'button', role: 'tab', 'data-key': v, 'aria-selected': String(v === tab), onclick: () => { tab = v; load(); },
+      }, t, h('span', { class: 'cnt' }, n)))),
+      h('label', { class: 'catfilter' }, '종류',
+        h('select', { 'aria-label': '종류별 보기', class: category ? 'on' : '', onchange: (e) => { category = e.target.value; load(); } },
+          h('option', { value: '' }, '전체 종류'),
+          CS_CATEGORIES.map(([v, t]) => h('option', { value: v, selected: v === category }, t))))));
   }
 
   const COLS = ['128px', '96px', 'minmax(84px, 104px)', '120px', 'minmax(120px, 1fr)', '128px', 'minmax(120px, 1fr)', '56px', '38px'];
@@ -82,7 +88,7 @@ export function csView() {
       h('td', { 'data-label': '완료' }, h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: !!c.done, 'aria-label': `${c.name} 완료`,
           onchange: act((e) => patched(`/api/cs/${c.id}`, { done: c.done }, { done: e.target.checked }, `${c.name} 완료 표시`),
-            doneTab ? '처리 중으로 되돌렸어요' : '완료로 기록했어요 (완료 내역으로 이동)') }))),
+            (e) => (e.target.checked ? '완료로 기록했어요 (완료 내역으로 이동)' : '처리 중으로 되돌렸어요')) }))),
       h('td', {}, rowMenu(act(async () => {
         if (confirmDelete(`${c.name} 응대 기록`)) await deleted('cs_cases', c.id, `${c.name} 고객 응대`);
       }), [
@@ -99,7 +105,7 @@ export function csView() {
     });
     if (!rows.length) {
       card.querySelector('tbody').append(h('tr', { class: 'emptyrow' }, h('td', { colspan: COLS.length },
-        doneTab ? '완료한 건이 없습니다.' : tab === 'open' || query ? '' : '해당하는 건이 없습니다.')));
+        doneTab ? '완료한 건이 없습니다.' : query || category ? '조건에 맞는 건이 없습니다.' : '')));
     }
     return card;
   }
@@ -107,8 +113,8 @@ export function csView() {
   // 입력 줄: 새 건은 항상 처리 중으로 들어간다.
   function buildAddRow() {
     const date = dateInput('date', lastDate);
-    const category = h('select', { name: 'category', 'aria-label': '종류' },
-      CS_CATEGORIES.map(([v, t]) => h('option', { value: v, selected: v === (CS_CATEGORIES.some(([c]) => c === tab) ? tab : 'side_effect') }, t)));
+    const catSel = h('select', { name: 'category', 'aria-label': '종류' },
+      CS_CATEGORIES.map(([v, t]) => h('option', { value: v, selected: v === (category || 'side_effect') }, t)));
     const text = (name, label, extra = {}) => h('input', { name, type: 'text', autocomplete: 'off', placeholder: label, 'aria-label': label, ...extra });
     const name = text('name', '고객');
     const phone = text('phone', '연락처', { inputmode: 'tel' });
@@ -127,7 +133,7 @@ export function csView() {
         if (!iso) throw new Error('날짜를 다시 확인하세요 (예: 26.10.31)');
         if (due.value.trim() && !parseDate(due.value)) throw new Error('약속 날짜를 다시 확인하세요 (예: 26.10.31)');
         const made = await created('cs_cases', `${name.value} 고객 응대`, api('POST', '/api/cs', {
-          date: iso, category: category.value, name: name.value, phone: phone.value, content: content.value, due_date: due.value, result: result.value,
+          date: iso, category: catSel.value, name: name.value, phone: phone.value, content: content.value, due_date: due.value, result: result.value,
         }));
         lastDate = iso;
         justAdded = made.id;
@@ -143,7 +149,7 @@ export function csView() {
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
     }
     return [
-      cell('접수일', date.node), cell('종류', category), cell('고객', name), cell('연락처', phone),
+      cell('접수일', date.node), cell('종류', catSel), cell('고객', name), cell('연락처', phone),
       cell('내용', content), cell('약속 날짜', due), cell('처리 결과', result),
       h('div', { class: 'cell hide-sm' }),
       h('div', { class: 'cell' }, h('button', { type: 'button', class: 'btn small', onclick: send }, '추가')),
