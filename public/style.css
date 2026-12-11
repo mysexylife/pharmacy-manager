@@ -279,7 +279,7 @@ a.tel { white-space: nowrap; }
   .shell.mini .sidehead .brand { padding: 4px 0 0; }
 }
 /* ---- 병원 외상: 왼쪽 내역표 + 오른쪽 품목 단가표, 환자 외상: 이름 누르면 전체 목록 ---- */
-.hospgrid { display: grid; grid-template-columns: minmax(0, var(--ledger-w, 1fr)) 280px; justify-content: start; gap: 16px; align-items: start; }
+.hospgrid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
 .hospgrid > * { min-width: 0; }
 .hospbar { grid-column: 1 / -1; margin-bottom: 0; }
 .earlier { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 8px 2px; }

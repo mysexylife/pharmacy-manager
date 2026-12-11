@@ -3,11 +3,11 @@ import {
   foldPair, dateField, field, moneyField, badge,
 } from './lib.js';
 import { addMonths } from './dates.js';
-import { sheet, cell, idealWidth, revealRow } from './sheet.js';
+import { sheet, cell, revealRow } from './sheet.js';
 import { created, deleted, patched } from './undo.js';
 
-// 병원 장부: 이름은 한글 7자, 판매·외상·할인액은 10만원 단위, 잔고는 백만원 단위까지만 나오므로 열을 좁게(넘치면 잘림)
-const LEDGER_COLS = ['120px', 'minmax(84px, 104px)', '44px', 'minmax(64px, 76px)', 'minmax(56px, 68px)', 'minmax(64px, 76px)', 'minmax(72px, 92px)', 'minmax(84px, 104px)', '40px'];
+// 병원 장부: 다른 장부처럼 화면 폭을 꽉 채우고, 남는 폭은 환자명·품목과 금액 열이 나눠 가진다
+const LEDGER_COLS = ['128px', 'minmax(120px, 1.6fr)', '56px', 'minmax(84px, 1fr)', 'minmax(72px, 0.8fr)', 'minmax(84px, 1fr)', 'minmax(84px, 1fr)', 'minmax(96px, 1.1fr)', '40px'];
 
 const HOSPITAL_NAME = '한사랑의원'; // 병원은 한 곳뿐이라 목록 없이 바로 보여 준다
 
@@ -55,7 +55,6 @@ export function hospitalsView() {
       advancePanel(d),
       ledgerCard(d, products),
       pricePanel(products));
-    detail.style.setProperty('--ledger-w', `${idealWidth(LEDGER_COLS) + 2}px`); // 단가표가 장부 바로 옆에 붙도록
     if (justAdded != null) { revealRow(justAdded); justAdded = null; }
     if (refocus) { refs.item?.focus({ preventScroll: true }); refocus = false; }
   }
