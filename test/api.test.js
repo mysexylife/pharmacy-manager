@@ -566,6 +566,16 @@ test('고객 응대: 부작용·환불·예약·제품 주문 기록, 완료와 
   assert.deepEqual(d.items.map((i) => i.done), [0, 1]);
   assert.equal((await ok('GET', '/api/cs?status=all&category=side_effect')).items.length, 1);
 
+  // 연도별 보기: 접수일 기준
+  const old = (await ok('POST', '/api/cs', { date: '2025-03-02', category: 'other', name: '오래전', content: '작년 문의' }, 201)).id;
+  d = await ok('GET', '/api/cs?status=all&year=2025');
+  assert.deepEqual(d.items.map((i) => i.id), [old]);
+  assert.equal(d.years[0] >= '2026', true);
+  assert.equal(d.years.includes('2025'), true);
+  assert.equal((await ok('GET', `/api/cs?status=all&year=${today.slice(0, 4)}`)).items.some((i) => i.id === old), false);
+  assert.equal((await call('GET', '/api/cs?year=abc')).status, 400);
+  await ok('DELETE', `/api/cs/${old}`);
+
   // 제품 주문 부탁도 같은 방식으로 기록한다
   const ord = (await ok('POST', '/api/cs', { date: today, category: 'order', name: '박주문', content: '○○연고 2개', due_date: addDays(today, 3) }, 201)).id;
   d = await ok('GET', '/api/cs?category=order');

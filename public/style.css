@@ -636,12 +636,13 @@ tr[hidden] { display: none !important; }
 
 /* 고객 응대: 상태 선택(처리 중이 기본이라 강조)과 종류 드롭다운 */
 .csfilter { display: flex; align-items: center; justify-content: flex-start; gap: 22px; flex-wrap: wrap; padding-right: 20px; }
-.csfilter .tabstrip { border-bottom: 0; gap: 22px; }
+.csfilter .tabstrip { border-bottom: 0; gap: 22px; overflow: visible; } /* 1px 차이로 스크롤 막대가 생기지 않게 */
 .cstabs button .cnt { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; }
 .cstabs button[aria-selected="true"] .cnt { background: var(--brand-soft); color: var(--brand); }
 .cstabs button[data-key="open"] { font-weight: 700; }
 .cstabs button[data-key="open"] .cnt { background: var(--brand); color: #fff; }
 .cstabs button[data-key="open"][aria-selected="true"] { font-size: 17px; }
+.csfilter .filters { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .catfilter { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .catfilter select { min-height: 34px; padding: 4px 10px; font-size: 14px; color: var(--text); cursor: pointer; }
 .catfilter select.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 600; }

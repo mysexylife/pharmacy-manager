@@ -916,11 +916,14 @@ export function buildRoutes(db, ctx = {}) {
         const today = todayKST();
         const status = query.get('status');
         const category = query.get('category') || '';
+        const year = query.get('year') || '';
+        if (year && !/^\d{4}$/.test(year)) throw new HttpError(400, '연도 형식이 올바르지 않습니다');
         const search = (query.get('q') || '').trim();
         let rows = q(`SELECT id, date, category, name, phone, content, due_date, done, done_date, result
           FROM cs_cases WHERE deleted_at IS NULL ${status === 'all' ? '' : status === 'done' ? 'AND done = 1' : 'AND done = 0'}
           ORDER BY done, CASE WHEN done = 0 THEN COALESCE(due_date, '9999-12-31') END, CASE WHEN done = 1 THEN done_date END DESC, date, id`).all();
         if (category) rows = rows.filter((r) => r.category === category);
+        if (year) rows = rows.filter((r) => r.date.startsWith(`${year}-`)); // 접수일 기준 연도
         if (search) rows = rows.filter((r) => r.name.includes(search) || r.content.includes(search) || r.phone.includes(search));
         const open = q('SELECT category, due_date FROM cs_cases WHERE deleted_at IS NULL AND done = 0').all();
         const count = (c) => open.filter((r) => r.category === c).length;
@@ -932,6 +935,7 @@ export function buildRoutes(db, ctx = {}) {
               side_effect: count('side_effect'), refund: count('refund'), reservation: count('reservation'), order: count('order'), other: count('other'),
               late: open.filter((r) => r.due_date && r.due_date < today).length,
             },
+            years: q("SELECT DISTINCT substr(date, 1, 4) AS y FROM cs_cases WHERE deleted_at IS NULL ORDER BY y DESC").all().map((r) => r.y),
           },
         };
       },

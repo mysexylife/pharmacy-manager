@@ -22,6 +22,8 @@ export function csView() {
   const list = h('div');
   let tab = 'open';   // open(처리 중, 기본) | all(전체) | done(완료 내역)
   let category = '';  // '' = 모든 종류
+  let year = '';      // '' = 모든 연도 (접수일 기준)
+  let years = [];
   let query = '';
   let counts = { open: 0, late: 0, done: 0 };
   let lastDate = todayKST();
@@ -30,8 +32,9 @@ export function csView() {
   let refs = {};
 
   const load = guard(err, async () => {
-    const d = await api('GET', `/api/cs?status=${tab}&category=${category}&q=${encodeURIComponent(query.trim())}`);
+    const d = await api('GET', `/api/cs?status=${tab}&category=${category}&year=${year}&q=${encodeURIComponent(query.trim())}`);
     counts = d.counts;
+    years = d.years;
     const items = d.items;
     stats.replaceChildren(
       h('div', { class: 'stat' }, h('span', {}, '처리 중'), h('b', {}, `${counts.open}건`)),
@@ -57,10 +60,15 @@ export function csView() {
       h('div', { class: 'tabstrip cstabs', role: 'tablist', 'aria-label': '보기' }, states.map(([v, t, n]) => h('button', {
         type: 'button', role: 'tab', 'data-key': v, 'aria-selected': String(v === tab), onclick: () => { tab = v; load(); },
       }, t, h('span', { class: 'cnt' }, n)))),
-      h('label', { class: 'catfilter' }, '종류',
-        h('select', { 'aria-label': '종류별 보기', class: category ? 'on' : '', onchange: (e) => { category = e.target.value; load(); } },
-          h('option', { value: '' }, '전체 종류'),
-          CS_CATEGORIES.map(([v, t]) => h('option', { value: v, selected: v === category }, t))))));
+      h('div', { class: 'filters' },
+        h('label', { class: 'catfilter' }, '종류',
+          h('select', { 'aria-label': '종류별 보기', class: category ? 'on' : '', onchange: (e) => { category = e.target.value; load(); } },
+            h('option', { value: '' }, '전체 종류'),
+            CS_CATEGORIES.map(([v, t]) => h('option', { value: v, selected: v === category }, t)))),
+        h('label', { class: 'catfilter' }, '연도',
+          h('select', { 'aria-label': '연도별 보기', class: year ? 'on' : '', onchange: (e) => { year = e.target.value; load(); } },
+            h('option', { value: '' }, '전체 연도'),
+            (years.includes(year) || !year ? years : [year, ...years]).map((y) => h('option', { value: y, selected: y === year }, `${y}년`)))))));
   }
 
   const COLS = ['128px', '96px', 'minmax(84px, 104px)', '120px', 'minmax(120px, 1fr)', '128px', 'minmax(120px, 1fr)', '56px', '38px'];
@@ -105,7 +113,7 @@ export function csView() {
     });
     if (!rows.length) {
       card.querySelector('tbody').append(h('tr', { class: 'emptyrow' }, h('td', { colspan: COLS.length },
-        doneTab ? '완료한 건이 없습니다.' : query || category ? '조건에 맞는 건이 없습니다.' : '')));
+        doneTab ? '완료한 건이 없습니다.' : query || category || year ? '조건에 맞는 건이 없습니다.' : '')));
     }
     return card;
   }
