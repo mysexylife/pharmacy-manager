@@ -561,6 +561,18 @@ test('고객 응대: 부작용·환불·예약·제품 주문 기록, 완료와 
   assert.equal((await ok('GET', '/api/cs')).counts.open, 2);
   await ok('PATCH', `/api/cs/${se}`, { done: true });
 
+  // 생년월일: 6자리·8자리 숫자만 받고, 점·하이픈은 지우고 저장한다
+  const bd = (await ok('POST', '/api/cs', { date: today, category: 'other', name: '생일', birth: '90.03.15', content: '생년월일 시험' }, 201)).id;
+  assert.equal((await ok('GET', '/api/cs?q=900315')).items.find((i) => i.id === bd).birth, '900315');
+  await ok('PATCH', `/api/cs/${bd}`, { birth: '1990-03-16' });
+  assert.equal((await ok('GET', '/api/cs?q=19900316')).items[0].birth, '19900316');
+  await ok('PATCH', `/api/cs/${bd}`, { birth: '' }); // 지울 수 있다
+  assert.equal((await ok('GET', '/api/cs?q=생년월일')).items[0].birth, '');
+  for (const bad of ['12345', '901315', '900332', '18900315', '9003155']) {
+    assert.equal((await call('PATCH', `/api/cs/${bd}`, { birth: bad })).status, 400, bad);
+  }
+  await ok('DELETE', `/api/cs/${bd}`);
+
   // 전체 보기: 처리 중이 먼저, 완료는 뒤에
   d = await ok('GET', '/api/cs?status=all');
   assert.deepEqual(d.items.map((i) => i.done), [0, 1]);

@@ -9,6 +9,7 @@ CREATE TABLE ${ifNot}${name} (
   category TEXT NOT NULL CHECK (category IN ('side_effect', 'refund', 'reservation', 'order', 'other')),
   name TEXT NOT NULL,
   phone TEXT NOT NULL DEFAULT '',
+  birth TEXT NOT NULL DEFAULT '',
   content TEXT NOT NULL DEFAULT '',
   due_date TEXT,
   done INTEGER NOT NULL DEFAULT 0,
@@ -165,6 +166,7 @@ CREATE TABLE IF NOT EXISTS credits (
 
 -- 고객 응대(CS): 부작용·환불 호소, 해마다 반복되는 예약(달력 등)을 한 곳에서 관리한다.
 -- category: side_effect(부작용) | refund(환불) | reservation(예약) | order(제품 주문) | other(기타)
+-- birth: 생년월일 숫자만 (6자리 900315 또는 8자리 19900315, 없을 수 있다)
 -- due_date: 예약 물건을 전해 줄 날짜나 다시 연락할 날짜 (없을 수 있다)
 ${CS_TABLE('IF NOT EXISTS ')}
 
@@ -214,6 +216,10 @@ export function openDb(path) {
       db.exec('ROLLBACK');
       throw e;
     }
+  }
+  // 생년월일 열이 생기기 전에 만든 표에는 열을 덧붙인다
+  if (!db.prepare('PRAGMA table_info(cs_cases)').all().some((c) => c.name === 'birth')) {
+    db.exec("ALTER TABLE cs_cases ADD COLUMN birth TEXT NOT NULL DEFAULT ''");
   }
   return db;
 }

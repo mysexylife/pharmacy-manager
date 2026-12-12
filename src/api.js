@@ -177,6 +177,19 @@ export function buildRoutes(db, ctx = {}) {
     return phone;
   }
 
+  // 생년월일: 6자리(900315)나 8자리(19900315)만 받아 숫자로 저장한다. 90.03.15 · 1990-03-15 처럼 써도 숫자만 남긴다.
+  function csBirth(v) {
+    const digits = String(v ?? '').replace(/\D/g, '');
+    if (!digits) return '';
+    const bad = () => new HttpError(400, '생년월일은 숫자 6자리(예: 900315)나 8자리(예: 19900315)로 써 주세요');
+    if (digits.length !== 6 && digits.length !== 8) throw bad();
+    const month = Number(digits.slice(-4, -2));
+    const day = Number(digits.slice(-2));
+    if (month < 1 || month > 12 || day < 1 || day > 31) throw bad();
+    if (digits.length === 8 && (Number(digits.slice(0, 4)) < 1900 || Number(digits.slice(0, 4)) > 2100)) throw bad();
+    return digits;
+  }
+
   // ---- 환자 외상 ---------------------------------------------------------
   function creditRow(r, today, overdueDays) {
     const days = daysBetween(r.date, today);
@@ -931,12 +944,12 @@ export function buildRoutes(db, ctx = {}) {
         const year = query.get('year') || '';
         if (year && !/^\d{4}$/.test(year)) throw new HttpError(400, '연도 형식이 올바르지 않습니다');
         const search = (query.get('q') || '').trim();
-        let rows = q(`SELECT id, date, category, name, phone, content, due_date, done, done_date, result
+        let rows = q(`SELECT id, date, category, name, phone, birth, content, due_date, done, done_date, result
           FROM cs_cases WHERE deleted_at IS NULL ${status === 'all' ? '' : status === 'done' ? 'AND done = 1' : 'AND done = 0'}
           ORDER BY done, CASE WHEN done = 0 THEN COALESCE(due_date, '9999-12-31') END, CASE WHEN done = 1 THEN done_date END DESC, date, id`).all();
         if (category) rows = rows.filter((r) => r.category === category);
         if (year) rows = rows.filter((r) => r.date.startsWith(`${year}-`)); // 접수일 기준 연도
-        if (search) rows = rows.filter((r) => r.name.includes(search) || r.content.includes(search) || r.phone.includes(search));
+        if (search) rows = rows.filter((r) => r.name.includes(search) || r.content.includes(search) || r.phone.includes(search) || (r.birth && r.birth.includes(search.replace(/\D/g, '') || '\0')));
         const open = q('SELECT category, due_date FROM cs_cases WHERE deleted_at IS NULL AND done = 0').all();
         const count = (c) => open.filter((r) => r.category === c).length;
         return {
@@ -955,10 +968,10 @@ export function buildRoutes(db, ctx = {}) {
     {
       method: 'POST', path: '/api/cs', access: 'user',
       handler: ({ body }) => {
-        const r = q(`INSERT INTO cs_cases (date, category, name, phone, content, due_date, result)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+        const r = q(`INSERT INTO cs_cases (date, category, name, phone, birth, content, due_date, result)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
           date(body.date), csCategory(body.category), str(body.name, '고객 이름', { required: true, max: 60 }),
-          csPhone(body.phone), str(body.content, '내용', { max: 500 }),
+          csPhone(body.phone), csBirth(body.birth), str(body.content, '내용', { max: 500 }),
           body.due_date ? date(body.due_date, '약속 날짜') : null, str(body.result, '처리 결과', { max: 500 }),
         );
         audit(db, 'cs.create', `${body.name} ${body.category}`);
@@ -973,6 +986,7 @@ export function buildRoutes(db, ctx = {}) {
         if (body.date !== undefined) q('UPDATE cs_cases SET date = ? WHERE id = ?').run(date(body.date), c.id);
         if (body.name !== undefined) q('UPDATE cs_cases SET name = ? WHERE id = ?').run(str(body.name, '고객 이름', { required: true, max: 60 }), c.id);
         if (body.phone !== undefined) q('UPDATE cs_cases SET phone = ? WHERE id = ?').run(csPhone(body.phone), c.id);
+        if (body.birth !== undefined) q('UPDATE cs_cases SET birth = ? WHERE id = ?').run(csBirth(body.birth), c.id);
         if (body.content !== undefined) q('UPDATE cs_cases SET content = ? WHERE id = ?').run(str(body.content, '내용', { max: 500 }), c.id);
         if (body.result !== undefined) q('UPDATE cs_cases SET result = ? WHERE id = ?').run(str(body.result, '처리 결과', { max: 500 }), c.id);
         if (body.due_date !== undefined) q('UPDATE cs_cases SET due_date = ? WHERE id = ?').run(body.due_date ? date(body.due_date, '약속 날짜') : null, c.id);

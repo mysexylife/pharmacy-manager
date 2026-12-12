@@ -4,6 +4,9 @@ import {
 import { sheet, cell, revealRow } from './sheet.js';
 import { created, deleted, patched } from './undo.js';
 
+// 저장된 숫자(900315 / 19900315)를 90.03.15 / 1990.03.15 로 보여 준다
+const birthText = (d) => (d.length === 6 ? `${d.slice(0, 2)}.${d.slice(2, 4)}.${d.slice(4)}` : d.length === 8 ? `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6)}` : d);
+
 export const CS_CATEGORIES = [
   ['side_effect', '부작용'],
   ['refund', '환불'],
@@ -71,7 +74,7 @@ export function csView() {
             (years.includes(year) || !year ? years : [year, ...years]).map((y) => h('option', { value: y, selected: y === year }, `${y}년`)))))));
   }
 
-  const COLS = ['128px', '96px', 'minmax(84px, 104px)', '120px', 'minmax(120px, 1fr)', '128px', 'minmax(120px, 1fr)', '56px', '38px'];
+  const COLS = ['128px', '96px', 'minmax(84px, 104px)', '100px', '120px', 'minmax(120px, 1fr)', '128px', 'minmax(120px, 1fr)', '56px', '38px'];
 
   function categorySelect(value, onchange) {
     return h('select', { class: 'catsel', 'aria-label': '종류', onchange },
@@ -85,6 +88,7 @@ export function csView() {
       h('td', { 'data-label': '종류' }, categorySelect(c.category,
         act((e) => patched(`/api/cs/${c.id}`, { category: c.category }, { category: e.target.value }, `${c.name} 종류`), '종류를 고쳤어요'))),
       h('td', { 'data-label': '고객', 'data-edit': 'name', 'data-raw': c.name }, h('span', { class: 'namebtn' }, c.name)),
+      h('td', { 'data-label': '생년월일', 'data-edit': 'birth', 'data-raw': c.birth }, birthText(c.birth)),
       h('td', { 'data-label': '연락처', 'data-edit': 'phone', 'data-raw': c.phone }, c.phone),
       h('td', { 'data-label': '내용', 'data-edit': 'content', 'data-raw': c.content }, c.content),
       doneTab
@@ -102,7 +106,7 @@ export function csView() {
       }), [
         ...(c.phone ? [['전화 걸기', () => { location.href = `tel:${c.phone.replace(/[^0-9+]/g, '')}`; }]] : []),
       ]))));
-    const heads = [['접수일'], ['종류'], ['고객'], ['연락처'], ['내용', false, true], [doneTab ? '완료일' : '약속 날짜'], ['처리 결과', false, true], ['완료'], ['']];
+    const heads = [['접수일'], ['종류'], ['고객'], ['생년월일'], ['연락처'], ['내용', false, true], [doneTab ? '완료일' : '약속 날짜'], ['처리 결과', false, true], ['완료'], ['']];
     const card = sheet({
       cols: COLS, heads, rows, addCells: doneTab ? null : buildAddRow(), focusEl: refs.name, className: 'cssheet', filterKey: `cs-${tab}`,
       onEdit: async (id, field, value, before) => {
@@ -125,6 +129,7 @@ export function csView() {
       CS_CATEGORIES.map(([v, t]) => h('option', { value: v, selected: v === (category || 'side_effect') }, t)));
     const text = (name, label, extra = {}) => h('input', { name, type: 'text', autocomplete: 'off', placeholder: label, 'aria-label': label, ...extra });
     const name = text('name', '고객');
+    const birth = text('birth', '생년월일', { inputmode: 'numeric', maxLength: 10, title: '숫자 6자리(900315) 또는 8자리(19900315)' });
     const phone = text('phone', '연락처', { inputmode: 'tel' });
     const content = text('content', '내용');
     const due = text('due_date', '약속 날짜', { inputmode: 'numeric' });
@@ -141,7 +146,7 @@ export function csView() {
         if (!iso) throw new Error('날짜를 다시 확인하세요 (예: 26.10.31)');
         if (due.value.trim() && !parseDate(due.value)) throw new Error('약속 날짜를 다시 확인하세요 (예: 26.10.31)');
         const made = await created('cs_cases', `${name.value} 고객 응대`, api('POST', '/api/cs', {
-          date: iso, category: catSel.value, name: name.value, phone: phone.value, content: content.value, due_date: due.value, result: result.value,
+          date: iso, category: catSel.value, name: name.value, birth: birth.value, phone: phone.value, content: content.value, due_date: due.value, result: result.value,
         }));
         lastDate = iso;
         justAdded = made.id;
@@ -153,11 +158,11 @@ export function csView() {
         throw ex;
       }
     });
-    for (const el of [date.input, name, phone, content, due, result]) {
+    for (const el of [date.input, name, birth, phone, content, due, result]) {
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
     }
     return [
-      cell('접수일', date.node), cell('종류', catSel), cell('고객', name), cell('연락처', phone),
+      cell('접수일', date.node), cell('종류', catSel), cell('고객', name), cell('생년월일', birth), cell('연락처', phone),
       cell('내용', content), cell('약속 날짜', due), cell('처리 결과', result),
       h('div', { class: 'cell hide-sm' }),
       h('div', { class: 'cell' }, h('button', { type: 'button', class: 'btn small', onclick: send }, '추가')),
@@ -167,6 +172,6 @@ export function csView() {
   body.append(tabBox, list);
   load();
   return h('div', {},
-    pageHead('고객 응대 현황', searchBox('고객명·내용·연락처 검색', (v) => { query = v; load(); })),
+    pageHead('고객 응대 현황', searchBox('고객명·생년월일·연락처·내용 검색', (v) => { query = v; load(); })),
     err, stats, body);
 }
